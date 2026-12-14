@@ -56,8 +56,19 @@ function roofSVG(day, chimney, wide = false) {
   </svg>`;
 }
 
-function doorLeaf(extra = '', deco = '') {
-  return `<span class="door ${extra}"><span class="door-back"></span><span class="deco ${deco}"></span><span class="knob"></span><span class="padlock"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none"/></svg></span></span>`;
+// A leaf of a pair of doors. `inner` is decoration markup; a `.span` wrapper on the
+// left leaf covers the whole doorway, so a wreath can straddle the seam and swing with it.
+function doorLeaf(extra = '', inner = '') {
+  return `<span class="door ${extra}"><span class="door-back"></span>${inner}<span class="knob"></span><span class="padlock"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none"/></svg></span></span>`;
+}
+
+// every house has a pair of doors that open outwards
+function pair(deco) {
+  if (deco === 'wreath' || deco === 'swag') {
+    return doorLeaf('l', `<span class="span"><span class="deco ${deco}"></span></span>`) + doorLeaf('r');
+  }
+  const each = `<span class="deco ${deco}"></span>`; // window or knocker on both leaves
+  return doorLeaf('l', each) + doorLeaf('r', each);
 }
 
 function house({ day, idx, row, col, cls, badge, label, num }) {
@@ -76,7 +87,7 @@ function house({ day, idx, row, col, cls, badge, label, num }) {
         <span class="doorway">
           <span class="lamp"><i></i></span>
           <span class="interior"><span class="glow"></span><span class="gift">✦</span></span>
-          ${doorLeaf('', deco)}
+          ${pair(deco)}
         </span>
         <span class="steps"></span>
       </span>
@@ -95,7 +106,7 @@ function grand(day, { cls, badge, label, num, month, finale }) {
           <span class="doorway double">
             <span class="lamp l"><i></i></span><span class="lamp"><i></i></span>
             <span class="interior"><span class="glow"></span><span class="gift">✦</span></span>
-            ${doorLeaf('l', 'panel')}${doorLeaf('r', 'panel')}
+            ${doorLeaf('l')}${doorLeaf('r')}
             <span class="big-wreath"></span>
           </span>
           <span class="steps"></span>
