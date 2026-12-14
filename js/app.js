@@ -433,7 +433,7 @@ async function playDoorOpening(day, el) {
   // (laid out at full size so they stay crisp, then scaled down onto the small ones)
   const r = doorway.getBoundingClientRect();
   const ratio = r.width / r.height;
-  const fh = Math.min(H * 0.76, (W * 0.84) / ratio), fw = fh * ratio;
+  const fh = Math.min(H * 0.66, (W * 0.74) / ratio), fw = fh * ratio;
   const fl = (W - fw) / 2, ft = (H - fh) / 2 + H * 0.01;
   const pick = (pre) => [...el.classList].find((c) => c.startsWith(pre)) || '';
   const grandDoor = el.classList.contains('grand');
@@ -672,7 +672,9 @@ async function itemHTML(it, idx) {
 
 // The surprises of one day, as HTML (shared by the reveal card and the open doorway)
 async function revealItems(day) {
-  const items = itemsOf(day);
+  // pictures and videos lead; the note and everything else follow beneath them
+  const visual = (i) => (i.type === 'photo' || i.type === 'video' ? 0 : 1);
+  const items = itemsOf(day).map((it, n) => [it, n]).sort((a, b) => visual(a[0]) - visual(b[0]) || a[1] - b[1]).map((x) => x[0]);
   const parts = [];
   for (let i = 0; i < items.length; i++) parts.push(await itemHTML(items[i], i));
   return parts.join('') || `<div class="rv-empty"><div class="empty-orn"></div><p>${state.cal.role === 'mine' ? 'Nothing here yet. Switch to <b>create</b> to fill this day.' : 'This one holds only a hug and a wish for a lovely day ✦'}</p></div>`;
@@ -1249,6 +1251,7 @@ async function createDemo() {
   put(1, { type: 'note', text: 'Welcome to December! Every day until Christmas there is a little something waiting behind a door, just for you. Ready? ✨' });
   put(2, { type: 'coupon', title: 'One breakfast in bed', details: 'Pancakes, berries and the good coffee.', expires: 'any lazy Sunday' });
   put(3, { type: 'song', url: 'https://www.youtube.com/watch?v=yXQViqx6GMY', title: 'All I Want for Christmas Is You', artist: 'Mariah Carey', why: 'Because it is impossible not to dance to it.' });
+  put(4, { type: 'note', text: 'Remember this morning? I still think about it every time it snows.' });
   put(4, { type: 'photo', mediaId: await demoPhoto(), caption: 'my favourite view' });
   put(5, { type: 'giftcard', brand: 'Cozy Books', amount: '$40', code: 'DEMO-7XQ2-XMAS', message: 'For a new story to curl up with.' });
   put(6, { type: 'link', url: 'https://en.wikipedia.org/wiki/Advent_calendar', title: 'The history of advent calendars', note: 'A little nerdy fun for you.' });
