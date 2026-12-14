@@ -650,7 +650,6 @@ body[data-scene='dawn'] .rh-month { color: #c4503a; }
 }
 body[data-scene='dawn'] .rh-num { background-image: linear-gradient(180deg, #f09a6a, #c4436a); filter: drop-shadow(0 4px 14px rgba(200, 80, 100, .3)); }
 @keyframes numIn { from { opacity: 0; transform: scale(.3) rotate(-20deg); } to { opacity: 1; transform: none; } }
-.rh-sub { font-family: var(--font-display); font-style: italic; opacity: .75; font-size: 15px; }
 .rv-list { display: flex; flex-direction: column; gap: 18px; }
 .rv { animation: rvIn .8s var(--spring) both; animation-delay: calc(.35s + var(--k) * .12s); }
 @keyframes rvIn { from { opacity: 0; transform: translateY(30px) scale(.94); } to { opacity: 1; transform: none; } }
