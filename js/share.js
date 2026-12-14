@@ -6,9 +6,12 @@ import { media, uid } from './db.js';
 // ---------------------------------------------------------------- hosted links (Vercel Blob backend)
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/aac': 'aac', 'audio/webm': 'weba', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-m4a': 'm4a' };
 
+// only the doors that are part of the calendar (extra ones stay private when the count shrinks)
+const visibleDays = (cal) => Object.entries(cal.days).filter(([d]) => +d >= 1 && +d <= (cal.count || 25));
+
 function mediaItems(cal) {
   const out = [];
-  for (const day of Object.values(cal.days)) for (const it of day.items || []) if (it.mediaId) out.push(it);
+  for (const [, day] of visibleDays(cal)) for (const it of day.items || []) if (it.mediaId) out.push(it);
   return out;
 }
 
@@ -35,7 +38,7 @@ export async function publish(cal, onProgress = () => {}) {
     done++;
     onProgress({ done, total: pending.length, percentage: 100 });
   }
-  const calendar = JSON.parse(JSON.stringify(cal));
+  const calendar = JSON.parse(JSON.stringify({ ...cal, days: Object.fromEntries(visibleDays(cal)) }));
   for (const day of Object.values(calendar.days)) {
     for (const it of day.items || []) {
       if (it.mediaId && it.remote) { it.src = it.remote.src; it.mime = it.remote.mime; }
@@ -83,7 +86,7 @@ async function pipe(bytes, Stream) {
 function publicCopy(cal) {
   const days = {};
   let dropped = 0;
-  for (const [d, day] of Object.entries(cal.days)) {
+  for (const [d, day] of visibleDays(cal)) {
     const items = (day.items || []).filter((it) => {
       if (MEDIA_TYPES.has(it.type)) { dropped++; return false; }
       if (it.type === 'song' && it.mediaId && !it.url) { dropped++; return false; }
@@ -91,8 +94,8 @@ function publicCopy(cal) {
     }).map((it) => { const c = { ...it }; delete c.mediaId; delete c.redeemed; return c; });
     if (items.length) days[d] = { items };
   }
-  const { id, title, to, from, year, lock, order, layout } = cal;
-  return { data: { id, title, to, from, year, lock, order, layout, days }, dropped };
+  const { id, title, to, from, count, start, lock, order, layout } = cal;
+  return { data: { id, title, to, from, count, start, lock, order, layout, days }, dropped };
 }
 
 export function countMedia(cal) {

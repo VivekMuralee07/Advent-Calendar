@@ -4,7 +4,16 @@ A magical, installable advent calendar web app for someone you love. Each day is
 on a tiny snowy townhouse**, with lantern-lit streets, fairy lights and chimney smoke, plus a grand
 double-doored building for Christmas Day. You fill each door with surprises and send it to them.
 They open one door a day: it rattles, swings open in 3D and warm light pours out into the reveal.
-(Prefer a Christmas tree with 24 ornaments? Switch the design in settings.)
+(Prefer a Christmas tree with ornaments? Switch the design in settings.)
+
+The design is warm and quiet: limewashed walls, heritage door colours (burgundy, forest, walnut,
+charcoal, cream), brass house-number plaques and candle-coloured fairy lights.
+
+**Choose how many doors.** Pick anything from 1 to 31 (quick picks: 12, 24, 25, 31) and the
+date the first door opens. By default the last door lands on Christmas Day (or New Year's Eve
+for 26 to 31 doors). The last door is always the grand double-doored building, and its sign
+names the day it falls on. Everything follows the count: dates and locks, the countdown, the
+progress ring, the editor and reveal, the share link and the server copy.
 
 Works in **Safari on iPhone** and **Chrome on Android** (and on desktop). Add it to your home
 screen and it runs like a native app, offline too.
@@ -26,7 +35,7 @@ Several surprises can go into the same day, and you can reorder them.
 
 ## Highlights
 
-- Three animated scenes: **midnight** (moon + shooting stars), **aurora** (northern lights), **rosy dawn**
+- Three animated scenes: **candlelight** (warm night, moon + shooting stars), **evergreen** (pine forest with soft champagne lights), **morning** (parchment light)
 - Canvas snowfall with depth, twinkling tree lights, swinging ornaments, a glowing star
 - Door opening animation: the knob rattles, the door swings open in 3D, confetti bursts and light floods the screen; opened doors stay ajar and glowing
 - Locked doors carry a padlock and frost; ready doors glow at the edges; today's door gets a ribbon

@@ -32,7 +32,8 @@ function clean(cal) {
   const TYPES = new Set(['note', 'photo', 'video', 'voice', 'song', 'giftcard', 'link', 'coupon']);
   const FIELDS = ['id', 'type', 'text', 'caption', 'url', 'title', 'artist', 'why', 'brand', 'amount', 'code', 'pin', 'redeemUrl', 'message', 'note', 'details', 'expires', 'src', 'mime'];
   const days = {};
-  for (let d = 1; d <= 25; d++) {
+  const count = Number.isInteger(cal.count) && cal.count >= 1 && cal.count <= 31 ? cal.count : 25;
+  for (let d = 1; d <= count; d++) {
     const items = (cal.days[d] && Array.isArray(cal.days[d].items) ? cal.days[d].items : []).slice(0, 30);
     days[d] = {
       items: items.filter((it) => it && TYPES.has(it.type)).map((it) => {
@@ -50,7 +51,8 @@ function clean(cal) {
     title: str(cal.title, 120) || 'Our December',
     to: str(cal.to, 80) || '',
     from: str(cal.from, 80) || '',
-    year: Number.isInteger(cal.year) ? cal.year : new Date().getFullYear(),
+    count,
+    start: typeof cal.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cal.start) ? cal.start : `${Number.isInteger(cal.year) ? cal.year : new Date().getFullYear()}-12-01`,
     lock: cal.lock !== false,
     order: cal.order === 'ordered' ? 'ordered' : 'shuffled',
     layout: cal.layout === 'tree' ? 'tree' : 'doors',

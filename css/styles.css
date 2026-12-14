@@ -8,51 +8,56 @@
   --safe-b: env(safe-area-inset-bottom, 0px);
   --spring: cubic-bezier(.2, .9, .25, 1.12);
   --ease-out: cubic-bezier(.2, .8, .2, 1);
-  --gold: #ffd36e;
-  --gold-2: #f0a93b;
-  --accent: #ff5a7a;
-  --accent-2: #ff9a5c;
+  /* warm, restrained palette: antique brass, mulled-wine burgundy, copper */
+  --gold: #dcb57e;
+  --gold-2: #b98a4e;
+  --accent: #8a2c35;
+  --accent-2: #b0643c;
+  --accent-glow: rgba(176, 100, 60, .35);
 
-  /* type colours */
-  --t-note: #ffd36e; --t-photo: #7de3ff; --t-video: #ff6b8b; --t-voice: #c79bff;
-  --t-song: #6ef0b4; --t-giftcard: #ffb36b; --t-link: #8fb3ff; --t-coupon: #ff8fd0;
+  /* type colours (muted, earthy) */
+  --t-note: #dcb57e; --t-photo: #b7c2a4; --t-video: #d08a72; --t-voice: #c4a4a8;
+  --t-song: #a3b996; --t-giftcard: #d9a26a; --t-link: #b6ab9c; --t-coupon: #cf9a8a;
 }
 
+/* candlelight: a warm winter night (default) */
 body[data-scene='midnight'] {
-  --sky-a: #04061a; --sky-b: #0d1546; --sky-c: #2a2f78; --sky-d: #4b3f8f;
-  --ink: #f7f3ff; --ink-dim: rgba(247, 243, 255, .68);
-  --glass: rgba(255, 255, 255, .08); --glass-2: rgba(255, 255, 255, .14); --line: rgba(255, 255, 255, .16);
-  --card: linear-gradient(180deg, #1b1f4d 0%, #12153a 100%); --card-ink: #f7f3ff; --card-dim: rgba(247, 243, 255, .62);
-  --field: rgba(255, 255, 255, .07);
-  --tree-a: #2f9466; --tree-b: #1c6a49; --tree-c: #0c3627;
-  --snow: #eef3ff; --snow-shade: #9eb0e0;
-  --hill-far-a: #9aaee0; --hill-far-b: #4c5ca0; --hill-near-a: #e6eeff; --hill-near-b: #a8b7e6;
-  --pine-far: #26346d; --pine-near: #1a2556; --cottage: #3b2c55;
-  --glow: #ffcf7a;
+  --sky-a: #0c0809; --sky-b: #1b1113; --sky-c: #34201d; --sky-d: #6a4128;
+  --ink: #f7ede0; --ink-dim: rgba(247, 237, 224, .66);
+  --glass: rgba(255, 240, 220, .07); --glass-2: rgba(255, 240, 220, .13); --line: rgba(255, 230, 200, .15);
+  --card: linear-gradient(180deg, #2a1d1b 0%, #1a1211 100%); --card-ink: #f7ede0; --card-dim: rgba(247, 237, 224, .6);
+  --field: rgba(255, 240, 220, .06);
+  --tree-a: #557a5c; --tree-b: #33553f; --tree-c: #182c21;
+  --snow: #f6efe6; --snow-shade: #c9b9a6;
+  --hill-far-a: #8e7766; --hill-far-b: #3f2f29; --hill-near-a: #f1e8dc; --hill-near-b: #c6b29d;
+  --pine-far: #2a2620; --pine-near: #1d1b17; --cottage: #3b2a24;
+  --glow: #ffcb8a;
 }
+/* evergreen: deep pine forest, soft champagne lights */
 body[data-scene='aurora'] {
-  --sky-a: #010508; --sky-b: #03171c; --sky-c: #072f37; --sky-d: #0d4a4c;
-  --ink: #effffb; --ink-dim: rgba(239, 255, 251, .68);
-  --glass: rgba(255, 255, 255, .07); --glass-2: rgba(255, 255, 255, .13); --line: rgba(190, 255, 235, .18);
-  --card: linear-gradient(180deg, #0b2a31 0%, #061a20 100%); --card-ink: #effffb; --card-dim: rgba(239, 255, 251, .62);
-  --field: rgba(255, 255, 255, .07);
-  --tree-a: #35a37a; --tree-b: #1a7255; --tree-c: #0a3a2c;
-  --snow: #eafffa; --snow-shade: #8cc5c0;
-  --hill-far-a: #7fb9b6; --hill-far-b: #2a5c63; --hill-near-a: #e3fbf7; --hill-near-b: #98cfc8;
-  --pine-far: #0f3a40; --pine-near: #0a2b30; --cottage: #2a3b45;
-  --glow: #a6ffde;
+  --sky-a: #060a08; --sky-b: #0e1913; --sky-c: #1b2e24; --sky-d: #3d4a35;
+  --ink: #f3efe4; --ink-dim: rgba(243, 239, 228, .66);
+  --glass: rgba(240, 240, 220, .07); --glass-2: rgba(240, 240, 220, .13); --line: rgba(230, 225, 200, .16);
+  --card: linear-gradient(180deg, #1a2620 0%, #101914 100%); --card-ink: #f3efe4; --card-dim: rgba(243, 239, 228, .6);
+  --field: rgba(240, 240, 220, .06);
+  --tree-a: #557a5c; --tree-b: #33553f; --tree-c: #182c21;
+  --snow: #f4f1ea; --snow-shade: #b9bba8;
+  --hill-far-a: #74806a; --hill-far-b: #26342b; --hill-near-a: #eeece4; --hill-near-b: #b8b9a6;
+  --pine-far: #14211a; --pine-near: #0c1611; --cottage: #2d2a22;
+  --glow: #f4d9a0;
 }
+/* winter morning: parchment and cocoa, light theme */
 body[data-scene='dawn'] {
-  --sky-a: #7d6fd6; --sky-b: #c99be0; --sky-c: #f6b3c6; --sky-d: #ffd9b5;
-  --ink: #3b1f3f; --ink-dim: rgba(59, 31, 63, .68);
-  --glass: rgba(255, 255, 255, .42); --glass-2: rgba(255, 255, 255, .6); --line: rgba(80, 40, 80, .14);
-  --card: linear-gradient(180deg, #fff9f4 0%, #fdeef0 100%); --card-ink: #3b1f3f; --card-dim: rgba(59, 31, 63, .6);
-  --field: rgba(80, 40, 80, .06);
-  --tree-a: #3fa676; --tree-b: #23795a; --tree-c: #114634;
-  --snow: #fffdfb; --snow-shade: #e8c8d8;
-  --hill-far-a: #f3d5e6; --hill-far-b: #c89ccc; --hill-near-a: #ffffff; --hill-near-b: #f1d6e2;
-  --pine-far: #9b78ad; --pine-near: #7b5b93; --cottage: #8a5b7c;
-  --glow: #ffd2a6;
+  --sky-a: #cdbba6; --sky-b: #e3d4c0; --sky-c: #f1e6d6; --sky-d: #f8eedf;
+  --ink: #3a2a22; --ink-dim: rgba(58, 42, 34, .66);
+  --glass: rgba(255, 252, 246, .5); --glass-2: rgba(255, 252, 246, .7); --line: rgba(70, 45, 30, .14);
+  --card: linear-gradient(180deg, #fdf8f1 0%, #f5ece0 100%); --card-ink: #3a2a22; --card-dim: rgba(58, 42, 34, .6);
+  --field: rgba(70, 45, 30, .05);
+  --tree-a: #6a8a68; --tree-b: #456548; --tree-c: #243a29;
+  --snow: #fffdf9; --snow-shade: #ddcfbe;
+  --hill-far-a: #e8ddcf; --hill-far-b: #b9a48f; --hill-near-a: #ffffff; --hill-near-b: #e6dacb;
+  --pine-far: #8f8572; --pine-near: #6e6656; --cottage: #7a5a48;
+  --glow: #ffd9a6;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -1099,3 +1104,177 @@ body[data-scene='dawn'] .wl-title span { background-image: linear-gradient(180de
 .house.grand .grand-star { top: -7%; }
 .house.grand .rsnow { vector-effect: non-scaling-stroke; stroke-width: 9; }
 .is-view .house.today .sign::after { top: 86%; z-index: 4; }
+
+/* =========================================================================
+   Warm & elegant layer: brass, burgundy, linen; quiet light instead of colour
+   ========================================================================= */
+/* candles, not neon */
+.l1 circle { fill: #ffd59a; } .l2 circle { fill: #ffb866; } .l3 circle { fill: #fff1d6; } .l4 circle { fill: #ffc98a; } .l5 circle { fill: #fff6e6; }
+.bulb .halo { opacity: .28; }
+.hills .win { fill: #ffc27a; }
+body[data-scene='dawn'] .hills .win { fill: #f3c890; }
+.aurora i { background: linear-gradient(90deg, transparent 5%, rgba(240, 215, 160, .28) 35%, rgba(170, 190, 150, .22) 65%, transparent 95%); }
+.aurora i:nth-child(2) { background: linear-gradient(90deg, transparent, rgba(200, 210, 170, .24), rgba(240, 210, 160, .18), transparent); }
+.aurora i:nth-child(3) { background: linear-gradient(90deg, transparent, rgba(255, 220, 170, .18), rgba(190, 200, 160, .2), transparent); }
+.sun { background: radial-gradient(circle, #fff8ec 0%, #fbe3c2 30%, rgba(240, 200, 160, .35) 55%, transparent 70%); }
+.moon { box-shadow: 0 0 40px 8px rgba(255, 235, 200, .28), 0 0 120px 40px rgba(255, 225, 180, .1); }
+
+/* typography: calmer, more editorial */
+.title { font-weight: 500; letter-spacing: 0; background-image: linear-gradient(100deg, #f7ede0 0%, #f7ede0 38%, var(--gold) 50%, #f7ede0 62%, #f7ede0 100%); animation-duration: 9s; }
+body[data-scene='dawn'] .title { background-image: linear-gradient(100deg, #4a2c22 0%, #4a2c22 38%, #a8743e 50%, #4a2c22 62%, #4a2c22 100%); }
+body[data-scene='dawn'] .countdown .ic, body[data-scene='dawn'] .sheet-head h2 .ic { color: #a8743e; }
+.eyebrow { letter-spacing: .26em; }
+.ring .bar { filter: drop-shadow(0 0 3px rgba(220, 181, 126, .55)); }
+body[data-scene='dawn'] .ring .bar { stroke: #a8743e; }
+
+/* buttons & controls */
+.btn.primary, .dock-btn.accent, .pill.active, .toggle input:checked + i, .pill-radio input:checked + span, .so-ico {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+}
+.btn.primary { box-shadow: 0 6px 18px rgba(80, 20, 20, .35), inset 0 1px 0 rgba(255, 230, 200, .25); letter-spacing: .02em; }
+.dock-btn.accent { box-shadow: 0 4px 14px rgba(80, 20, 20, .4); }
+.dock-btn.on, body[data-scene='dawn'] .dock-btn.on { color: var(--gold); }
+body[data-scene='dawn'] .dock-btn.on { color: #a8743e; }
+body[data-scene='midnight'] .dock { background: rgba(24, 16, 15, .66); }
+body[data-scene='aurora'] .dock { background: rgba(10, 20, 15, .66); }
+body[data-scene='aurora'] .hint { background: rgba(8, 18, 12, .5); }
+body[data-scene='midnight'] .hint { background: rgba(20, 12, 10, .5); }
+.field input:focus, .field textarea:focus, .field select:focus { box-shadow: 0 0 0 4px rgba(220, 181, 126, .16); }
+body[data-scene='dawn'] .so-body em, body[data-scene='dawn'] .rh-month { color: #9a5a34; }
+
+/* reveal card: mulled-wine velvet with a brass hairline */
+.reveal-card {
+  color: #f7ede0;
+  background: radial-gradient(120% 60% at 50% 0%, rgba(220, 181, 126, .14), transparent 60%), linear-gradient(180deg, #3a1a1e 0%, #261315 55%, #180c0d 100%);
+  border-color: rgba(220, 181, 126, .32);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .6), inset 0 0 0 6px rgba(220, 181, 126, .04), inset 0 0 0 7px rgba(220, 181, 126, .16);
+}
+body[data-scene='aurora'] .reveal-card { background: radial-gradient(120% 60% at 50% 0%, rgba(220, 200, 150, .12), transparent 60%), linear-gradient(180deg, #1c2a22 0%, #132019 55%, #0b140f 100%); }
+body[data-scene='dawn'] .reveal-card { color: #3a2a22; background: radial-gradient(120% 60% at 50% 0%, rgba(220, 181, 126, .25), transparent 60%), linear-gradient(180deg, #fffaf3 0%, #f6ede1 100%); border-color: rgba(168, 116, 62, .35); box-shadow: 0 30px 80px rgba(60, 35, 20, .3), inset 0 0 0 6px rgba(168, 116, 62, .04), inset 0 0 0 7px rgba(168, 116, 62, .18); }
+.rh-num { font-weight: 500; background-image: linear-gradient(180deg, #f8e6c4 10%, #dcb57e 55%, #a5763f 95%); filter: drop-shadow(0 4px 16px rgba(200, 150, 90, .3)); }
+body[data-scene='dawn'] .rh-num { background-image: linear-gradient(180deg, #c48a52, #7a3a2c); filter: none; }
+.wl-title span { background-image: linear-gradient(180deg, #f7ede0 20%, var(--gold) 100%); font-weight: 500; }
+body[data-scene='dawn'] .wl-title span { background-image: linear-gradient(180deg, #4a2c22 20%, #a8743e 100%); }
+
+/* tree baubles: burgundy, antique gold, champagne, pine, bronze, pearl */
+.b-ruby { --c1: #c46a6f; --c2: #7f2430; --c3: #3a0f15; --gl: rgba(160, 50, 60, .35); }
+.b-gold { --c1: #f6e3bb; --c2: #c99a55; --c3: #6e4b1e; --gl: rgba(220, 180, 120, .4); }
+.b-frost { --c1: #fbf6ee; --c2: #d8cbb8; --c3: #8a7a64; --gl: rgba(240, 225, 200, .35); }
+.b-emerald { --c1: #9cb79a; --c2: #3f6448; --c3: #173022; --gl: rgba(110, 150, 110, .3); }
+.b-plum { --c1: #e7b38a; --c2: #a8643a; --c3: #4f2713; --gl: rgba(200, 120, 70, .35); }
+.b-rose { --c1: #fffaf2; --c2: #eadcc9; --c3: #a8957c; --gl: rgba(255, 240, 220, .35); }
+.b-frost .num, .b-rose .num { color: #5a4030; text-shadow: 0 1px 0 rgba(255, 255, 255, .5); }
+
+/* ---------------- warm village */
+.w-ivory { --wall: #efe6d6; } .w-linen { --wall: #e2d3bd; } .w-oat { --wall: #d3bc9b; }
+.w-clay { --wall: #b47a62; } .w-stone { --wall: #a99c8c; } .w-cocoa { --wall: #6f5446; }
+.d-burgundy { --door: #6e1f29; } .d-forest { --door: #263f31; } .d-walnut { --door: #5b3b27; }
+.d-charcoal { --door: #2d2b2c; } .d-cream { --door: #ebe1cf; } .d-sage { --door: #6f806a; }
+.d-cream .door::before, .d-cream .door::after { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .16), inset 1.5px 1.5px 0 1.5px rgba(255, 255, 255, .6); }
+.house { --roof: #3a3230; }
+.house:nth-child(3n+1) { --roof: #463731; } .house:nth-child(3n+2) { --roof: #2f302d; }
+.chim { fill: #7d5141; }
+.attic { fill: #241c1a; }
+.house.lit .attic { fill: #ffc98a; }
+.wall { box-shadow: inset 0 8px 10px rgba(0, 0, 0, .18); }
+
+/* the house number: an engraved brass plaque */
+.sign {
+  background: linear-gradient(180deg, #f3e2bf, #cfa865 58%, #a57b3c);
+  border: 1px solid #5c4320; color: #3a2610;
+  font-style: normal; font-weight: 600; letter-spacing: .02em;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .55);
+}
+.house.lit .sign { box-shadow: 0 2px 4px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .55), 0 0 14px rgba(255, 200, 130, .45); }
+.is-view .house.today .sign::after { background: var(--accent); box-shadow: 0 0 10px rgba(138, 44, 53, .6); letter-spacing: .18em; }
+.doorway::before { background: linear-gradient(180deg, #f3ece1, #d3c6b2); }
+.interior { background: radial-gradient(circle at 50% 72%, #fff4dc 0%, #ffcf8f 26%, #c4783c 62%, #45200e 100%); }
+.knob { background: radial-gradient(circle at 35% 30%, #fbecc8, #c99a55 55%, #6e4b1e); }
+
+/* decorations: evergreen, brass and burgundy only */
+.deco.wreath::after { background: #7a1f2b; }
+.deco.swag { border-bottom-color: #3d5a43; }
+.deco.swag::after { background: radial-gradient(circle, #e0b878 0 2px, transparent 2.5px) 0 0 / 25% 8px repeat-x; }
+.deco.knocker { left: 50%; top: 18%; width: 26%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%;
+  border: 2.5px solid #c99a55; box-shadow: 0 1px 1px rgba(0, 0, 0, .45), inset 0 1px 1px rgba(0, 0, 0, .35); }
+.deco.knocker::before { content: ''; position: absolute; left: 50%; top: -22%; width: 34%; height: 34%; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fbecc8, #c99a55 60%, #6e4b1e); }
+.house.lit .deco.window { background-color: #ffc98a; box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .45), 0 0 10px rgba(255, 190, 120, .6); }
+
+/* centre a short last street when the door count does not fill a row */
+.street { display: flex; justify-content: center; }
+.street > .house { flex: 0 0 calc((100% - (var(--cols) - 1) * 3px) / var(--cols)); width: auto; }
+
+/* ---------------- door count picker */
+.door-picker { display: flex; flex-direction: column; gap: 10px; }
+.dp-row { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.dp-step {
+  width: 44px; height: 44px; border-radius: 50%; font-size: 22px; line-height: 1;
+  border: 1px solid var(--line); background: var(--field); color: var(--ink);
+  transition: transform .2s var(--spring), border-color .2s;
+}
+.dp-step:not(:disabled):active { transform: scale(.9); }
+.dp-step:not(:disabled):hover { border-color: var(--gold); }
+.dp-count { display: flex; flex-direction: column; align-items: center; min-width: 84px; }
+.dp-count b { display: block; font-family: var(--font-display); font-weight: 500; font-size: 44px; line-height: 1; color: var(--gold); }
+body[data-scene='dawn'] .dp-count b { color: #8a5530; }
+.dp-count small { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--ink-dim); }
+.dp-presets { justify-content: center; }
+.dp-presets .pill { min-width: 52px; }
+.dp-range { text-align: center; margin: 0; }
+.door-picker input[type='date'] { color-scheme: dark; }
+body[data-scene='dawn'] .door-picker input[type='date'] { color-scheme: light; }
+.wl-form .door-picker { margin: 4px 0 6px; }
+
+/* warm tones for the remaining accents */
+body[data-scene='dawn'] { --t-note: #a8743e; --t-photo: #6b7d5a; --t-video: #a65a44; --t-voice: #8a6266; --t-song: #5e7d55; --t-giftcard: #b06a32; --t-link: #7a6a58; --t-coupon: #9a5048; }
+.g1 .box { fill: #7a2430; } .g1 .lid { fill: #8c2d39; } .g1 .rib, .g1 .bow { fill: #dcb57e; stroke: #dcb57e; }
+.g2 .box { fill: #2f4a3a; } .g2 .lid { fill: #3a5a47; } .g2 .rib, .g2 .bow { fill: #efe3cf; stroke: #efe3cf; }
+.g3 .box { fill: #e7dcc8; } .g3 .lid { fill: #f1e8d8; } .g3 .rib, .g3 .bow { fill: #7a2430; stroke: #7a2430; }
+.cap { background: linear-gradient(90deg, #7a5a2a, #ecd3a0 40%, #c49a5a 70%, #6e4b1e); }
+.badge b, .sig, .t-kicker, .ei-name { color: #8a2c35; }
+.is-view .bauble.locked .badge { background: rgba(30, 20, 18, .85); color: #eadfcf; }
+.is-view .bauble.opened .badge { background: linear-gradient(135deg, #f3e2bf, #c99a55); color: #4a2f10; }
+.box .lid { background: linear-gradient(90deg, transparent 42%, #ecd3a0 42% 58%, transparent 58%), linear-gradient(180deg, #8c2d39, #6e1f29); }
+.box .bow i { border-color: #dcb57e; background: rgba(220, 181, 126, .2); }
+.box .tag { color: #6e1f29; }
+.btn.danger { color: #e09a8a; }
+body[data-scene='dawn'] .btn.danger { color: #9a3a30; }
+.ed-title b { font-weight: 500; background-image: linear-gradient(180deg, #f3e2bf, #c99a55); }
+body[data-scene='dawn'] .ed-title b { background-image: linear-gradient(180deg, #a8743e, #6e3a24); }
+.lk-ico { background: linear-gradient(135deg, #5b6b5a, #2f3f33); }
+.t-right { background: linear-gradient(160deg, #8a2c35, #5e1a22); }
+.gcard { background: radial-gradient(circle at 80% 10%, rgba(255, 240, 220, .3), transparent 40%), linear-gradient(135deg, #8a2c35 0%, #5e1a22 55%, #2e1a16 100%); }
+.ei-back { background: linear-gradient(160deg, #7a2430, #4e141c); }
+.ei-front { background: linear-gradient(160deg, #8c2d39, #5e1a22); }
+.ei-flap { background: linear-gradient(180deg, #9a3440, #7a2430); }
+.rec-voice .rec-stage { background: radial-gradient(circle at 50% 50%, #3a2420, #120c0b 70%); }
+.rec-stage { background: #120c0b; }
+.orb-core { background: radial-gradient(circle at 35% 30%, #fbecc8, #d08a5a 50%, #7a2430 100%); box-shadow: 0 0 60px rgba(208, 138, 90, .5); }
+.rv-empty .empty-orn { border-color: rgba(220, 181, 126, .45); }
+.rf { border-top-color: rgba(220, 181, 126, .18); }
+.rf .btn.ghost { border-color: rgba(220, 181, 126, .2); }
+.box::before { background: linear-gradient(90deg, transparent 43%, #dcb57e 43% 57%, transparent 57%), radial-gradient(circle at 30% 20%, rgba(255,255,255,.18), transparent 50%), linear-gradient(160deg, #7f2430, #561820); }
+.deco.wreath {
+  background:
+    radial-gradient(circle at 28% 26%, #8a2c35 0 5%, transparent 6%), radial-gradient(circle at 74% 32%, #8a2c35 0 5%, transparent 6%),
+    radial-gradient(circle at 22% 66%, #dcb57e 0 4%, transparent 5%), radial-gradient(circle at 80% 70%, #8a2c35 0 4%, transparent 5%),
+    radial-gradient(circle, transparent 36%, #1b3324 37%, #355a40 50%, #44694c 55%, #1b3324 67%, transparent 68%);
+}
+.big-wreath { background: radial-gradient(circle at 30% 24%, #8a2c35 0 5%, transparent 6%), radial-gradient(circle at 72% 30%, #dcb57e 0 5%, transparent 6%), radial-gradient(circle at 24% 68%, #dcb57e 0 4%, transparent 5%), radial-gradient(circle at 78% 70%, #8a2c35 0 5%, transparent 6%), radial-gradient(circle, transparent 36%, #1b3324 37%, #355a40 50%, #44694c 55%, #1b3324 67%, transparent 68%); }
+.ice { fill: rgba(250, 244, 234, .85); }
+.lamp, .lamp::before { background: #2a2421; }
+.lamp i { background: #3d3430; }
+.house.lit .lamp i { background: #ffcf8a; box-shadow: 0 0 10px 4px rgba(255, 180, 100, .5); }
+.is-view .house.today .sign { z-index: 4; }
+/* the finale: a cream townhouse with a burgundy double door */
+.house.grand { --wall: #e6d9c4; --door: #6e1f29; --roof: #3a3230; }
+.grand-star { color: #e6c48c; text-shadow: 0 0 12px rgba(230, 196, 140, .8), 0 0 30px rgba(220, 170, 100, .45); }
+.pine {
+  background:
+    radial-gradient(circle at 35% 42%, #ffd59a 0 2.5%, transparent 3%), radial-gradient(circle at 62% 60%, #fff1d6 0 2.5%, transparent 3%), radial-gradient(circle at 42% 76%, #ffc98a 0 2.5%, transparent 3%), radial-gradient(circle at 66% 30%, #fff1d6 0 2.5%, transparent 3%),
+    linear-gradient(180deg, var(--snow) 0 6%, transparent 6%) 0 0 / 100% 33% repeat-y,
+    linear-gradient(90deg, var(--tree-a), var(--tree-c));
+}
+.reveal-backdrop { background: radial-gradient(circle at 50% 40%, rgba(60, 30, 25, .55), rgba(10, 6, 5, .86)); }
+.big-wreath::after { background: #7a1f2b; }
+.sheet-backdrop { background: rgba(12, 7, 6, .55); }
