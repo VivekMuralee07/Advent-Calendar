@@ -3,8 +3,8 @@
 A magical, installable advent calendar web app for someone you love. Each day is a **pair of front doors
 on a tiny snowy townhouse**, with lantern-lit streets and fairy lights, plus a grand
 double-doored building for Christmas Day. You fill each door with surprises and send it to them.
-They open one door a day: it rattles, zooms up to fill the screen, both doors swing outwards and warm
-light pours out with the surprise, then the doors close again by themselves.
+They open one door a day: it rattles and zooms up to fill the screen. Tap the doors and both swing
+outwards, with the photo, note or gift waiting inside the doorway. Tap a door again to close it.
 (Prefer a Christmas tree with ornaments? Switch the design in settings.)
 
 The design is warm and quiet: limewashed walls, heritage door colours (burgundy, forest, walnut,
@@ -38,7 +38,7 @@ Several surprises can go into the same day, and you can reorder them.
 
 - Three animated scenes: **candlelight** (warm night, moon + shooting stars), **evergreen** (pine forest with soft champagne lights), **morning** (parchment light)
 - Canvas snowfall with depth, twinkling tree lights, swinging ornaments, a glowing star
-- Door opening animation: the doors rattle, the pair zooms up to fill the screen, both leaves swing outwards in 3D, confetti bursts and light floods out with the surprise, then the doors swing shut on their own; opened houses keep a check badge
+- Door opening: the doors rattle and the pair zooms up to fill the screen; tap and both leaves swing outwards in 3D with confetti and light, revealing the surprise inside the doorway (scrollable, with working players, scratch cards and coupons); tap a door to close it and it shrinks back into the house, which keeps a check badge
 - Locked doors carry a padlock and frost; ready doors glow at the edges; today's door gets a ribbon
 - Alternative "ornament tree" design: baubles crack open in half
 - Days unlock on their date (optional), with a frosty "not yet!" shake for locked days
