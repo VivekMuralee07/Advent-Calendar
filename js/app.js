@@ -420,20 +420,21 @@ async function playDoorOpening(day, el) {
   const dir = (l) => (l.classList.contains('r') ? -1 : 1);
   const W = window.innerWidth, H = window.innerHeight;
 
-  // 1. a little rattle on the house's doors
+  // a little rattle on the house's doors
   sound.jingle();
   vibrate(10);
+  const body = revealItems(day); // load the surprise while the doors rattle
   await Promise.all(leaves.map((l) => l.animate([
     { transform: 'rotateY(0)' }, { transform: `rotateY(${-7 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
     { transform: `rotateY(${-10 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
   ], { duration: 460, easing: 'ease-in-out' }).finished));
 
-  // 2. lift the pair of doors out of the house and zoom them to fill the screen.
-  //    The big copy is laid out at full size (crisp) and starts scaled down onto the small one.
+  // lift the pair of doors out of the house and zoom them up to fill the screen
+  // (laid out at full size so they stay crisp, then scaled down onto the small ones)
   const r = doorway.getBoundingClientRect();
   const ratio = r.width / r.height;
-  const fh = Math.min(H * 0.78, (W * 0.8) / ratio), fw = fh * ratio;
-  const fl = (W - fw) / 2, ft = (H - fh) / 2 + H * 0.02;
+  const fh = Math.min(H * 0.76, (W * 0.84) / ratio), fw = fh * ratio;
+  const fl = (W - fw) / 2, ft = (H - fh) / 2 + H * 0.01;
   const pick = (pre) => [...el.classList].find((c) => c.startsWith(pre)) || '';
   const grandDoor = el.classList.contains('grand');
   const ov = document.createElement('div');
@@ -441,56 +442,98 @@ async function playDoorOpening(day, el) {
   ov.innerHTML = `
     <div class="dz-veil"></div>
     <div class="dz-light"></div>
-    <div class="dz-frame doorway ${grandDoor ? 'double grand-door' : ''} ${pick('s-')} ${pick('d-')}"
+    <div class="dz-frame doorway ${grandDoor ? 'double grand-door' : ''} ${pick('s-')} ${pick('d-')}" role="button" tabindex="0" aria-label="${doorLong(day)}: tap to open the doors"
          style="left:${fl}px;top:${ft}px;width:${fw}px;height:${fh}px;perspective:${Math.round(fw * 3.2)}px;--door:${getComputedStyle(el).getPropertyValue('--door').trim()}">
-      <span class="interior"><span class="glow"></span><span class="gift">✦</span></span>
+      <span class="interior"><span class="glow"></span></span>
+      <div class="dz-content">${revealHeader(day)}<div class="rv-list">${await body}</div></div>
       ${leaves.map((l) => l.outerHTML).join('')}
       ${grandDoor ? '<span class="big-wreath"></span>' : ''}
-    </div>`;
+    </div>
+    <button class="icon-btn dz-close" aria-label="Back to the village" style="top:${Math.max(ft - 54, 10)}px">${icon('x')}</button>
+    <p class="dz-hint" style="top:${ft + fh + 14}px">tap the doors to open</p>`;
   overlays.appendChild(ov);
-  const frame = ov.querySelector('.dz-frame');
+  const frame = $('.dz-frame', ov), content = $('.dz-content', ov), hint = $('.dz-hint', ov);
   const big = [...frame.querySelectorAll(':scope > .door')];
   el.classList.add('zooming');
-  const s0 = r.width / fw;
-  ov.querySelector('.dz-veil').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 650, easing: 'ease-out', fill: 'forwards' });
+  $('.dz-veil', ov).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, easing: 'ease-out', fill: 'forwards' });
   sound.whoosh();
-  await frame.animate([
-    { transform: `translate(${r.left - fl}px, ${r.top - ft}px) scale(${s0})` },
-    { transform: 'translate(0, 0) scale(1)' },
-  ], { duration: 720, easing: 'cubic-bezier(.65,0,.25,1)', fill: 'forwards' }).finished;
-  await wait(160);
+  const zoom = (from, to, ms) => frame.animate([{ transform: from }, { transform: to }], { duration: ms, easing: 'cubic-bezier(.65,0,.25,1)', fill: 'forwards' }).finished;
+  const small = () => { const q = doorway.getBoundingClientRect(); return `translate(${q.left - fl}px, ${q.top - ft}px) scale(${q.width / fw})`; };
+  await zoom(small(), 'translate(0, 0) scale(1)', 720);
+  wireReveal(content, day);
+  ov.classList.add('live');
+  $$('.dz-close, .dz-hint', ov).forEach((x) => x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, fill: 'forwards' }));
+  frame.focus({ preventScroll: true });
 
-  // 3. both doors swing outwards and light pours out
-  sound.open();
-  vibrate([15, 30, 40]);
-  const wreath = frame.querySelector('.big-wreath');
-  if (wreath) wreath.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateX(-50%) scale(.6)' }], { duration: 300, fill: 'forwards' });
-  const swing = big.map((l) => l.animate([
-    { transform: 'rotateY(0)' },
-    { transform: `rotateY(${-122 * dir(l)}deg)`, offset: 0.68 },
-    { transform: `rotateY(${-110 * dir(l)}deg)`, offset: 0.86 },
-    { transform: `rotateY(${-114 * dir(l)}deg)` },
-  ], { duration: 1150, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'forwards' }));
-  ov.querySelector('.dz-light').animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 900, easing: 'ease-out', fill: 'forwards' });
-  await wait(260);
-  fx.burst(W / 2, ft + fh * 0.55, { confetti: 70, sparks: 40 });
-  await markOpened(day);
-  await Promise.all(swing.map((a) => a.finished));
-  await wait(380); // a moment to see the open doors and the light
+  let st = 'closed', swing = [], finish;
+  const done = new Promise((res) => { finish = res; });
+  const say = (t) => { hint.textContent = t; hint.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400 }); };
 
-  // 4. the surprise rises out of the light, and the doors swing shut behind it on their own
-  const revealDone = openReveal(day, true);
-  await Promise.all(big.map((l) => l.animate([
-    { transform: `rotateY(${-114 * dir(l)}deg)` },
-    { transform: `rotateY(${3 * dir(l)}deg)`, offset: 0.85 },
-    { transform: 'rotateY(0)' },
-  ], { duration: 900, easing: 'cubic-bezier(.5,0,.4,1)', fill: 'forwards' }).finished));
-  swing.forEach((a) => a.cancel());
-  await ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out', fill: 'forwards' }).finished;
-  ov.remove();
-  el.classList.remove('zooming');
-  refreshDay(day);
-  return revealDone;
+  async function openDoors() {
+    st = 'busy';
+    sound.open();
+    vibrate([15, 30, 40]);
+    const wreath = $('.big-wreath', frame);
+    if (wreath) wreath.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateX(-50%) scale(.6)' }], { duration: 300, fill: 'forwards' });
+    swing = big.map((l) => l.animate([
+      { transform: 'rotateY(0)' },
+      { transform: `rotateY(${-122 * dir(l)}deg)`, offset: 0.68 },
+      { transform: `rotateY(${-110 * dir(l)}deg)`, offset: 0.86 },
+      { transform: `rotateY(${-114 * dir(l)}deg)` },
+    ], { duration: 1150, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'forwards' }));
+    $('.dz-light', ov).animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 900, easing: 'ease-out', fill: 'forwards' });
+    content.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 700, delay: 150, easing: 'ease-out', fill: 'forwards' });
+    setTimeout(() => fx.burst(W / 2, ft + fh * 0.5, { confetti: 70, sparks: 40 }), 260);
+    await markOpened(day);
+    frame.setAttribute('aria-label', `${doorLong(day)}: tap a door to close`);
+    await Promise.all(swing.map((a) => a.finished));
+    say('tap a door to close');
+    st = 'open';
+  }
+  async function closeDoors() {
+    st = 'busy';
+    $$('video, audio', content).forEach((m) => m.pause());
+    sound.duck(false);
+    sound.tap();
+    content.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, delay: 250, fill: 'forwards' });
+    $('.dz-light', ov).animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, fill: 'forwards' });
+    await Promise.all(big.map((l) => l.animate([
+      { transform: `rotateY(${-114 * dir(l)}deg)` },
+      { transform: `rotateY(${3 * dir(l)}deg)`, offset: 0.85 },
+      { transform: 'rotateY(0)' },
+    ], { duration: 850, easing: 'cubic-bezier(.5,0,.4,1)', fill: 'forwards' }).finished));
+    swing.forEach((a) => a.cancel());
+    vibrate(8);
+    await wait(200);
+  }
+  async function leave() {
+    if (st === 'busy' || st === 'gone') return;
+    const wasOpen = st === 'open';
+    if (wasOpen) await closeDoors();
+    st = 'gone';
+    $$('.dz-close, .dz-hint', ov).forEach((x) => x.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }));
+    $('.dz-veil', ov).animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600, delay: 100, fill: 'forwards' });
+    sound.whoosh();
+    await zoom('translate(0, 0) scale(1)', small(), 620);
+    ov.remove();
+    el.classList.remove('zooming');
+    refreshDay(day);
+    finish();
+  }
+  ov._esc = leave;
+
+  ov.addEventListener('click', (e) => {
+    if (e.target.closest('.dz-close') || e.target.classList.contains('dz-veil') || e.target.classList.contains('dz-light') || e.target.classList.contains('dz-hint')) return leave();
+    if (!e.target.closest('.dz-frame')) return;
+    if (st === 'closed') openDoors();
+    else if (st === 'open' && e.target.closest('.door')) leave();
+  });
+  frame.addEventListener('keydown', (e) => {
+    if (e.target !== frame || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    if (st === 'closed') openDoors(); else if (st === 'open') leave();
+  });
+  return done;
 }
 
 async function playOpening(day, el) {
@@ -578,13 +621,13 @@ async function itemHTML(it, idx) {
     case 'video': {
       const u = await mediaSrc(it);
       if (!u) return '';
-      return `<article class="rv rv-video" ${d}><div class="vframe"><video src="${u}#t=0.1" playsinline controls preload="metadata"></video><span class="vlabel">${icon('video')} video note</span></div>${it.caption ? `<p class="cap">${esc(it.caption)}</p>` : ''}</article>`;
+      return `<article class="rv rv-video" ${d}><div class="vframe"><video src="${u}#t=0.1" playsinline controls preload="metadata"></video><span class="vlabel">${icon('video')} video note</span></div>${it.caption ? `<p class="rv-cap">${esc(it.caption)}</p>` : ''}</article>`;
     }
     case 'voice': {
       const u = await mediaSrc(it);
       if (!u) return '';
       const bars = Array.from({ length: 28 }, (_, i) => `<i style="--h:${(30 + Math.abs(Math.sin(i * 1.7 + idx)) * 70).toFixed(0)}%;--j:${i}"></i>`).join('');
-      return `<article class="rv rv-voice" ${d}><div class="voice-card"><button class="vplay" data-a="vplay" aria-label="Play voice note">${icon('play')}</button><div class="vbars">${bars}</div><span class="vtime">voice note</span><audio src="${u}" preload="metadata"></audio></div>${it.caption ? `<p class="cap">${esc(it.caption)}</p>` : ''}</article>`;
+      return `<article class="rv rv-voice" ${d}><div class="voice-card"><button class="vplay" data-a="vplay" aria-label="Play voice note">${icon('play')}</button><div class="vbars">${bars}</div><span class="vtime">voice note</span><audio src="${u}" preload="metadata"></audio></div>${it.caption ? `<p class="rv-cap">${esc(it.caption)}</p>` : ''}</article>`;
     }
     case 'song': {
       const emb = it.url ? songEmbed(it.url) : null;
@@ -607,7 +650,7 @@ async function itemHTML(it, idx) {
             <canvas class="scratch" aria-label="Scratch to reveal the code"></canvas>
           </div>
         </div>
-        ${it.message ? `<p class="cap">${esc(it.message)}</p>` : ''}
+        ${it.message ? `<p class="rv-cap">${esc(it.message)}</p>` : ''}
         <div class="row-actions">
           ${it.code ? `<button class="btn ghost sm" data-a="copy" data-copy="${esc(it.code)}">${icon('copy')} copy code</button>` : ''}
           ${url ? `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener">${icon('external')} redeem</a>` : ''}
@@ -627,11 +670,34 @@ async function itemHTML(it, idx) {
   return '';
 }
 
-async function openReveal(day, fromAnimation = false) {
-  closeLayer('.reveal');
+// The surprises of one day, as HTML (shared by the reveal card and the open doorway)
+async function revealItems(day) {
   const items = itemsOf(day);
   const parts = [];
   for (let i = 0; i < items.length; i++) parts.push(await itemHTML(items[i], i));
+  return parts.join('') || `<div class="rv-empty"><div class="empty-orn"></div><p>${state.cal.role === 'mine' ? 'Nothing here yet. Switch to <b>create</b> to fill this day.' : 'This one holds only a hug and a wish for a lovely day ✦'}</p></div>`;
+}
+function revealHeader(day) {
+  return `<header class="rh">
+        <span class="rh-month">${doorMonth(day)}</span>
+        <span class="rh-num">${doorNum(day)}</span>
+        <span class="rh-sub">${esc(weekday(day))}${state.cal.from ? ` · with love from ${esc(state.cal.from)}` : ''}</span>
+      </header>`;
+}
+// scratch cards, and music ducking while a video or voice note plays
+function wireReveal(el, day) {
+  $$('.scratch', el).forEach(setupScratch);
+  $$('video, audio', el).forEach((m) => {
+    m.addEventListener('play', () => { sound.duck(true); $$('video, audio', el).forEach((o) => o !== m && o.pause()); });
+    m.addEventListener('pause', () => sound.duck(false));
+    m.addEventListener('ended', () => sound.duck(false));
+  });
+  if (itemsOf(day).some((i) => i.type === 'song' && !i.mediaId && songEmbed(i.url || ''))) sound.duck(true);
+}
+
+async function openReveal(day, fromAnimation = false) {
+  closeLayer('.reveal');
+  const body = await revealItems(day);
   const opened = doorList().filter((d) => state.mode === 'edit' || isUnlocked(d) || isOpened(d));
   const idx = opened.indexOf(day);
   const prev = idx > 0 ? opened[idx - 1] : null, next = idx >= 0 && idx < opened.length - 1 ? opened[idx + 1] : null;
@@ -641,12 +707,8 @@ async function openReveal(day, fromAnimation = false) {
     <div class="reveal-backdrop" data-a="close-reveal"></div>
     <section class="reveal-card" role="dialog" aria-modal="true" aria-label="${doorLong(day)}">
       <button class="icon-btn close" data-a="close-reveal" aria-label="Close">${icon('x')}</button>
-      <header class="rh">
-        <span class="rh-month">${doorMonth(day)}</span>
-        <span class="rh-num">${doorNum(day)}</span>
-        <span class="rh-sub">${esc(weekday(day))}${state.cal.from ? ` · with love from ${esc(state.cal.from)}` : ''}</span>
-      </header>
-      <div class="rv-list">${parts.join('') || `<div class="rv-empty"><div class="empty-orn"></div><p>${state.cal.role === 'mine' ? 'Nothing here yet. Switch to <b>create</b> to fill this day.' : 'This one holds only a hug and a wish for a lovely day ✦'}</p></div>`}</div>
+      ${revealHeader(day)}
+      <div class="rv-list">${body}</div>
       <footer class="rf">
         <button class="btn ghost sm" data-a="reveal-go" data-day="${prev ?? ''}" ${prev ? '' : 'disabled'}>${icon('left')} ${prev ? doorShort(prev) : ''}</button>
         <span class="rf-dots">✦</span>
@@ -655,14 +717,7 @@ async function openReveal(day, fromAnimation = false) {
     </section>`;
   overlays.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
-  $$('.scratch', el).forEach(setupScratch);
-  // duck background music while media plays
-  $$('video, audio', el).forEach((m) => {
-    m.addEventListener('play', () => { sound.duck(true); $$('video, audio', el).forEach((o) => o !== m && o.pause()); });
-    m.addEventListener('pause', () => sound.duck(false));
-    m.addEventListener('ended', () => sound.duck(false));
-  });
-  if (items.some((i) => i.type === 'song' && !i.mediaId && songEmbed(i.url || ''))) sound.duck(true);
+  wireReveal(el, day);
   el._day = day;
 }
 
@@ -1221,7 +1276,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   const day = e.target.closest('.bauble, .present, .house');
-  if (day && !e.target.closest('.layer')) { onDayTap(+day.dataset.day, day); return; }
+  if (day && !e.target.closest('.layer') && !$('.dz', overlays)) { onDayTap(+day.dataset.day, day); return; }
   const b = e.target.closest('[data-a]');
   if (!b) return;
   const a = b.dataset.a;
@@ -1330,7 +1385,7 @@ document.addEventListener('click', async (e) => {
     case 'vplay': {
       const card = b.closest('.voice-card'), au = $('audio', card);
       if (au.paused) {
-        $$('.reveal audio, .reveal video').forEach((m) => m !== au && m.pause());
+        $$('.reveal audio, .reveal video, .dz audio, .dz video').forEach((m) => m !== au && m.pause());
         au.play();
         card.classList.add('playing'); b.innerHTML = icon('pause');
         au.onended = au.onpause = () => { card.classList.remove('playing'); b.innerHTML = icon('play'); };
@@ -1340,7 +1395,7 @@ document.addEventListener('click', async (e) => {
     case 'vinyl': {
       const row = b.closest('.vinyl-row'), au = $('audio', row);
       if (au.paused) {
-        $$('.reveal audio, .reveal video').forEach((m) => m !== au && m.pause());
+        $$('.reveal audio, .reveal video, .dz audio, .dz video').forEach((m) => m !== au && m.pause());
         au.play(); row.classList.add('playing'); b.innerHTML = `${icon('pause')} pause`;
         au.onended = au.onpause = () => { row.classList.remove('playing'); b.innerHTML = `${icon('play')} play`; };
       } else au.pause();
@@ -1504,7 +1559,9 @@ document.addEventListener('change', async (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if ($('.reveal', overlays)) closeLayer('.reveal');
+    const dz = $('.dz', overlays);
+    if (dz && dz._esc) dz._esc();
+    else if ($('.reveal', overlays)) closeLayer('.reveal');
     else if ($('.sheet-wrap', overlays)) closeLayer('.sheet-wrap');
   }
   if ($('.sheet-wrap.editor') && !e.target.closest('input, textarea, select')) {
@@ -1519,7 +1576,7 @@ async function boot() {
   fx.start();
   // While a card, sheet or intro covers the screen, pause everything behind it.
   const syncCovered = () => {
-    const on = !!overlays.querySelector('.reveal, .sheet-wrap, .recorder');
+    const on = !!overlays.querySelector('.reveal, .sheet-wrap, .recorder, .dz');
     document.body.classList.toggle('covered', on);
     fx.setCovered(on);
   };
