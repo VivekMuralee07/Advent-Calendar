@@ -31,23 +31,47 @@ Several surprises can go into the same day, and you can reorder them.
 - Days unlock on their date (optional), with a frosty "not yet!" shake for locked days
 - Create mode and **preview as them** mode
 - Synthesised music-box soundtrack and effects (no audio files), with haptics on Android
-- Everything is stored privately on the device (IndexedDB); nothing is uploaded
+- Calendars live on the device (IndexedDB); media is uploaded only when you send a magic link
 
 ## Sending it
 
-- **Gift file**: one `.json` file holding everything, including photos and video and voice notes.
-  Share it through WhatsApp, Messages, AirDrop or email. They open the app and tap *"I received a gift file"*.
-- **Magic link**: one tap to open, with the text content compressed into the URL. Photos and
-  video or voice notes don't fit in a link, so use the gift file for those.
+- **Magic link** (recommended): one tap to open, and it carries **everything**, photos, video notes and
+  voice notes included. The media uploads straight from the phone to Vercel Blob storage, and the
+  calendar is saved under a short unguessable link (`/?c=…`). Send it again after making changes and
+  **the same link updates**; the recipient's app picks up new days automatically (within about a minute).
+- **Gift file**: fully private, nothing is uploaded. One `.json` file to share over AirDrop,
+  WhatsApp or email; they open the app and tap *"I received a gift file"*.
+
+If the backend isn't reachable (for example when running locally), the magic link falls back to a
+text-only link with the content compressed into the URL.
+
+## Backend
+
+Two small Vercel serverless functions plus Vercel Blob storage:
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/upload` | issues short-lived client-upload tokens (images, video and audio only, 200 MB max) |
+| `POST /api/calendar` | saves a calendar and returns `{ id, key }`; resending with the key updates the same link |
+| `GET /api/calendar?id=…` | returns a shared calendar (read-only) |
+
+Calendars are whitelisted field by field on the server, media URLs are restricted to the Blob store,
+and only the holder of the secret key (kept on the sender's phone) can update a link.
+
+Setup: create a Blob store in the Vercel dashboard (Storage → Blob) and connect it to the project,
+which adds `BLOB_READ_WRITE_TOKEN`. `js/vendor/blob-client.js` is a bundled copy of
+`@vercel/blob/client` (rebuild with `npm install && npm run vendor`).
 
 ## Run locally
 
-It's a static site with no build step:
+The front end is a static site with no build step:
 
 ```bash
 python3 -m http.server 8080
 # open http://localhost:8080
 ```
+
+To run the backend too, use `npx vercel dev` (needs `BLOB_READ_WRITE_TOKEN`).
 
 Recording video and voice notes needs HTTPS (or localhost).
 
@@ -69,5 +93,8 @@ js/audio.js           WebAudio music box + sound effects
 js/recorder.js        video/voice note recorder (MediaRecorder)
 js/share.js           magic links + gift files
 js/db.js              IndexedDB storage
+js/vendor/            bundled @vercel/blob client
+api/upload.js         client-upload token endpoint
+api/calendar.js       save / load shared calendars
 sw.js                 offline cache
 ```

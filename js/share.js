@@ -3,6 +3,63 @@
 //  * "gift file": a single .json file that carries every photo / video / voice note
 import { media, uid } from './db.js';
 
+// ---------------------------------------------------------------- hosted links (Vercel Blob backend)
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/aac': 'aac', 'audio/webm': 'weba', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-m4a': 'm4a' };
+
+function mediaItems(cal) {
+  const out = [];
+  for (const day of Object.values(cal.days)) for (const it of day.items || []) if (it.mediaId) out.push(it);
+  return out;
+}
+
+// Uploads every photo / video / voice note, then saves the calendar and returns
+// { id, key }. Items get `remote` set so unchanged media is never re-uploaded;
+// the caller persists the calendar afterwards.
+export async function publish(cal, onProgress = () => {}) {
+  const { upload } = await import('./vendor/blob-client.js');
+  const pending = mediaItems(cal).filter((it) => !(it.remote && it.remote.mediaId === it.mediaId && it.remote.src));
+  let done = 0;
+  for (const it of pending) {
+    onProgress({ done, total: pending.length, percentage: 0 });
+    const blob = await media.blob(it.mediaId);
+    if (!blob) continue;
+    const type = (blob.type || 'application/octet-stream').split(';')[0];
+    const name = `media/${it.type}-${uid()}.${EXT[type] || 'bin'}`;
+    const res = await upload(name, blob, {
+      access: 'public',
+      handleUploadUrl: '/api/upload',
+      contentType: type,
+      multipart: blob.size > 20 * 1024 * 1024,
+    });
+    it.remote = { mediaId: it.mediaId, src: res.url, mime: type };
+    done++;
+    onProgress({ done, total: pending.length, percentage: 100 });
+  }
+  const calendar = JSON.parse(JSON.stringify(cal));
+  for (const day of Object.values(calendar.days)) {
+    for (const it of day.items || []) {
+      if (it.mediaId && it.remote) { it.src = it.remote.src; it.mime = it.remote.mime; }
+      delete it.mediaId; delete it.remote; delete it.redeemed; delete it.posterId;
+    }
+  }
+  delete calendar.share; delete calendar.opened; delete calendar.role;
+  const post = (body) => fetch('/api/calendar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let r = await post({ id: cal.share && cal.share.id, key: cal.share && cal.share.key, calendar });
+  if (r.status === 403) r = await post({ calendar }); // link was lost: make a fresh one
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'Could not save the calendar');
+  return data;
+}
+
+export async function fetchShared(id) {
+  const r = await fetch(`/api/calendar?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+  if (r.status === 404) throw new Error('This calendar link no longer exists.');
+  if (!r.ok) throw new Error('Could not load the calendar. Check your connection.');
+  return r.json();
+}
+
+export const hostedLink = (id) => `${location.origin}/?c=${id}`;
+
 const MEDIA_TYPES = new Set(['photo', 'video', 'voice']);
 
 function b64url(bytes) {
