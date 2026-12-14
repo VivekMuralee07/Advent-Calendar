@@ -683,7 +683,6 @@ body[data-scene='dawn'] .rf .btn.ghost { background: rgba(80, 40, 80, .05); bord
 /* video */
 .vframe { position: relative; border-radius: 22px; overflow: hidden; background: #000; border: 2px solid rgba(255, 211, 110, .45); box-shadow: 0 18px 40px rgba(0, 0, 0, .45), 0 0 30px rgba(255, 90, 122, .25); }
 .vframe video { display: block; width: 100%; max-height: 62vh; background: #000; }
-.vlabel { position: absolute; top: 10px; left: 10px; display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding: 5px 10px; border-radius: 99px; background: rgba(0, 0, 0, .5); color: #fff; backdrop-filter: blur(6px); pointer-events: none; }
 
 /* voice */
 .voice-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 99px; color: #fff; background: linear-gradient(135deg, #7b4fd6, #d64f9a); box-shadow: 0 12px 30px rgba(123, 79, 214, .4); }
@@ -693,7 +692,6 @@ body[data-scene='dawn'] .rf .btn.ghost { background: rgba(80, 40, 80, .05); bord
 .vbars i { flex: 1; height: var(--h); border-radius: 99px; background: rgba(255, 255, 255, .75); transform-origin: center; }
 .voice-card.playing .vbars i { animation: bar .8s ease-in-out infinite alternate; animation-delay: calc(var(--j) * -.07s); }
 @keyframes bar { from { transform: scaleY(.3); } to { transform: scaleY(1); } }
-.vtime { font-size: 12px; opacity: .85; white-space: nowrap; }
 
 /* song */
 .song-card { padding: 16px; border-radius: 22px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 211, 110, .22); }

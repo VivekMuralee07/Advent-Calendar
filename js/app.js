@@ -647,13 +647,13 @@ async function itemHTML(it, idx) {
     case 'video': {
       const u = await mediaSrc(it);
       if (!u) return '';
-      return `<article class="rv rv-video" ${d}><div class="vframe"><video src="${u}#t=0.1" playsinline controls preload="metadata"></video><span class="vlabel">${icon('video')} video note</span></div>${it.caption ? `<p class="rv-cap">${esc(it.caption)}</p>` : ''}</article>`;
+      return `<article class="rv rv-video" ${d}><div class="vframe"><video src="${u}#t=0.1" playsinline controls preload="metadata"></video></div>${it.caption ? `<p class="rv-cap">${esc(it.caption)}</p>` : ''}</article>`;
     }
     case 'voice': {
       const u = await mediaSrc(it);
       if (!u) return '';
       const bars = Array.from({ length: 28 }, (_, i) => `<i style="--h:${(30 + Math.abs(Math.sin(i * 1.7 + idx)) * 70).toFixed(0)}%;--j:${i}"></i>`).join('');
-      return `<article class="rv rv-voice" ${d}><div class="voice-card"><button class="vplay" data-a="vplay" aria-label="Play voice note">${icon('play')}</button><div class="vbars">${bars}</div><span class="vtime">voice note</span><audio src="${u}" preload="metadata"></audio></div>${it.caption ? `<p class="rv-cap">${esc(it.caption)}</p>` : ''}</article>`;
+      return `<article class="rv rv-voice" ${d}><div class="voice-card"><button class="vplay" data-a="vplay" aria-label="Play voice note">${icon('play')}</button><div class="vbars">${bars}</div><audio src="${u}" preload="metadata"></audio></div>${it.caption ? `<p class="rv-cap">${esc(it.caption)}</p>` : ''}</article>`;
     }
     case 'song': {
       const emb = it.url ? songEmbed(it.url) : null;
@@ -663,7 +663,7 @@ async function itemHTML(it, idx) {
       if (au) player = `<div class="vinyl-row"><div class="vinyl"><div class="label">${icon('heart')}</div></div><div class="vinyl-meta"><b>${esc(it.title || 'A song for you')}</b><span>${esc(it.artist || '')}</span><button class="btn primary sm" data-a="vinyl">${icon('play')} play</button></div><audio src="${au}" preload="metadata"></audio></div>`;
       else if (emb) player = `<div class="embed ${emb.h === 'video' ? 'ratio' : ''}" ${emb.h !== 'video' ? `style="height:${emb.h}px"` : ''}><iframe src="${emb.src}" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" allowfullscreen title="${esc(it.title || 'song')}"></iframe></div>`;
       else if (url) player = `<div class="vinyl-row"><div class="vinyl spin"><div class="label">${icon('song')}</div></div><div class="vinyl-meta"><b>${esc(it.title || 'A song for you')}</b><span>${esc(it.artist || hostOf(url))}</span><a class="btn primary sm" href="${esc(url)}" target="_blank" rel="noopener">${icon('external')} listen</a></div></div>`;
-      return `<article class="rv rv-song" ${d}><div class="song-card"><p class="kicker">${icon('song')} a song for you</p>${(au || !emb) ? '' : `<p class="song-title">${esc(it.title || '')}${it.artist ? ` <span>· ${esc(it.artist)}</span>` : ''}</p>`}${player}${it.why ? `<p class="why">“${esc(it.why)}”</p>` : ''}</div></article>`;
+      return `<article class="rv rv-song" ${d}><div class="song-card">${(au || !emb) ? '' : `<p class="song-title">${esc(it.title || '')}${it.artist ? ` <span>· ${esc(it.artist)}</span>` : ''}</p>`}${player}${it.why ? `<p class="why">“${esc(it.why)}”</p>` : ''}</div></article>`;
     }
     case 'giftcard': {
       const url = safeUrl(it.redeemUrl);
