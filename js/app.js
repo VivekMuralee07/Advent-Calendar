@@ -411,53 +411,85 @@ async function onDayTap(day, el) {
 
 // ---------------------------------------------------------------- opening animation
 async function playDoorOpening(day, el) {
-  const leaves = [...el.querySelectorAll('.door')];
-  const doorway = el.querySelector('.doorway');
-  const r = doorway.getBoundingClientRect();
-  const W = window.innerWidth, H = window.innerHeight;
-  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-  const dir = (l) => (l.classList.contains('r') ? -1 : 1);
   if (reduceMotion) {
     await markOpened(day); refreshDay(day);
     return openReveal(day);
   }
-  el.classList.add('opening-now');
-  // knob rattle
+  const doorway = el.querySelector('.doorway');
+  const leaves = [...doorway.querySelectorAll(':scope > .door')];
+  const dir = (l) => (l.classList.contains('r') ? -1 : 1);
+  const W = window.innerWidth, H = window.innerHeight;
+
+  // 1. a little rattle on the house's doors
   sound.jingle();
   vibrate(10);
   await Promise.all(leaves.map((l) => l.animate([
     { transform: 'rotateY(0)' }, { transform: `rotateY(${-7 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
-    { transform: `rotateY(${-11 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
-  ], { duration: 520, easing: 'ease-in-out' }).finished));
-  // swing open, light pours out
+    { transform: `rotateY(${-10 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
+  ], { duration: 460, easing: 'ease-in-out' }).finished));
+
+  // 2. lift the pair of doors out of the house and zoom them to fill the screen.
+  //    The big copy is laid out at full size (crisp) and starts scaled down onto the small one.
+  const r = doorway.getBoundingClientRect();
+  const ratio = r.width / r.height;
+  const fh = Math.min(H * 0.78, (W * 0.8) / ratio), fw = fh * ratio;
+  const fl = (W - fw) / 2, ft = (H - fh) / 2 + H * 0.02;
+  const pick = (pre) => [...el.classList].find((c) => c.startsWith(pre)) || '';
+  const grandDoor = el.classList.contains('grand');
+  const ov = document.createElement('div');
+  ov.className = 'dz';
+  ov.innerHTML = `
+    <div class="dz-veil"></div>
+    <div class="dz-light"></div>
+    <div class="dz-frame doorway ${grandDoor ? 'double grand-door' : ''} ${pick('s-')} ${pick('d-')}"
+         style="left:${fl}px;top:${ft}px;width:${fw}px;height:${fh}px;perspective:${Math.round(fw * 3.2)}px;--door:${getComputedStyle(el).getPropertyValue('--door').trim()}">
+      <span class="interior"><span class="glow"></span><span class="gift">✦</span></span>
+      ${leaves.map((l) => l.outerHTML).join('')}
+      ${grandDoor ? '<span class="big-wreath"></span>' : ''}
+    </div>`;
+  overlays.appendChild(ov);
+  const frame = ov.querySelector('.dz-frame');
+  const big = [...frame.querySelectorAll(':scope > .door')];
+  el.classList.add('zooming');
+  const s0 = r.width / fw;
+  ov.querySelector('.dz-veil').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 650, easing: 'ease-out', fill: 'forwards' });
+  sound.whoosh();
+  await frame.animate([
+    { transform: `translate(${r.left - fl}px, ${r.top - ft}px) scale(${s0})` },
+    { transform: 'translate(0, 0) scale(1)' },
+  ], { duration: 720, easing: 'cubic-bezier(.65,0,.25,1)', fill: 'forwards' }).finished;
+  await wait(160);
+
+  // 3. both doors swing outwards and light pours out
   sound.open();
   vibrate([15, 30, 40]);
-  // the door swings out towards the street, overshoots a touch and settles against the wall
-  const swings = leaves.map((l) => l.animate([
+  const wreath = frame.querySelector('.big-wreath');
+  if (wreath) wreath.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateX(-50%) scale(.6)' }], { duration: 300, fill: 'forwards' });
+  const swing = big.map((l) => l.animate([
     { transform: 'rotateY(0)' },
-    { transform: `rotateY(${-123 * dir(l)}deg)`, offset: 0.7 },
-    { transform: `rotateY(${-112 * dir(l)}deg)`, offset: 0.87 },
-    { transform: `rotateY(${-115 * dir(l)}deg)` },
-  ], { duration: 1050, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'forwards' }));
-  fx.burst(cx, cy, { confetti: 60, sparks: 30 });
-  const portal = document.createElement('div');
-  portal.className = 'portal';
-  Object.assign(portal.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
-  overlays.appendChild(portal);
+    { transform: `rotateY(${-122 * dir(l)}deg)`, offset: 0.68 },
+    { transform: `rotateY(${-110 * dir(l)}deg)`, offset: 0.86 },
+    { transform: `rotateY(${-114 * dir(l)}deg)` },
+  ], { duration: 1150, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'forwards' }));
+  ov.querySelector('.dz-light').animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 900, easing: 'ease-out', fill: 'forwards' });
+  await wait(260);
+  fx.burst(W / 2, ft + fh * 0.55, { confetti: 70, sparks: 40 });
   await markOpened(day);
-  await wait(420);
-  const scale = (Math.max(W / r.width, H / r.height) * 2.6).toFixed(2);
-  sound.whoosh();
-  await portal.animate([
-    { transform: 'translate(0,0) scale(1)', opacity: 0.2 },
-    { transform: 'translate(0,0) scale(1.15)', opacity: 1, offset: 0.2 },
-    { transform: `translate(${W / 2 - cx}px, ${H / 2 - cy}px) scale(${scale})`, opacity: 1 },
-  ], { duration: 850, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' }).finished;
+  await Promise.all(swing.map((a) => a.finished));
+  await wait(380); // a moment to see the open doors and the light
+
+  // 4. the surprise rises out of the light, and the doors swing shut behind it on their own
   const revealDone = openReveal(day, true);
-  portal.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, easing: 'ease-out', fill: 'forwards' }).finished.then(() => portal.remove());
-  await wait(200);
-  refreshDay(day); // .opened keeps the door ajar via CSS
-  swings.forEach((a) => a.cancel());
+  await Promise.all(big.map((l) => l.animate([
+    { transform: `rotateY(${-114 * dir(l)}deg)` },
+    { transform: `rotateY(${3 * dir(l)}deg)`, offset: 0.85 },
+    { transform: 'rotateY(0)' },
+  ], { duration: 900, easing: 'cubic-bezier(.5,0,.4,1)', fill: 'forwards' }).finished));
+  swing.forEach((a) => a.cancel());
+  await ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out', fill: 'forwards' }).finished;
+  ov.remove();
+  el.classList.remove('zooming');
+  refreshDay(day);
   return revealDone;
 }
 

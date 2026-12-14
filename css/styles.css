@@ -1072,7 +1072,6 @@ body[data-scene='dawn'] .wl-title span { background-image: linear-gradient(180de
   transition: opacity .3s, transform .4s;
 }
 .big-wreath::after { content: ''; position: absolute; left: 50%; top: 68%; width: 46%; height: 26%; transform: translateX(-50%); background: #d3203f; clip-path: polygon(0 0, 50% 45%, 100% 0, 100% 100%, 50% 55%, 0 100%); }
-.house.opened .big-wreath, .house.opening-now .big-wreath { opacity: 0; transform: translateX(-50%) scale(.3); }
 .grand-star { position: absolute; z-index: 3; left: 50%; top: -9%; transform: translateX(-50%); color: #ffd36e; font-size: 16cqw; line-height: 1; text-shadow: 0 0 12px rgba(255, 211, 110, .9), 0 0 30px rgba(255, 190, 80, .6); animation: starPulse 3s ease-in-out infinite; }
 .pine {
   width: 16%; max-width: 92px; aspect-ratio: .62; position: relative; margin-bottom: 2px;
@@ -1311,36 +1310,55 @@ body[data-scene='dawn'] .ed-title b { background-image: linear-gradient(180deg, 
 .portal { will-change: transform, opacity; contain: strict; }
 
 /* =========================================================================
-   Doors open outwards: they swing towards the street and come to rest
-   against the façade, showing their plain inside face
+   Pairs of doors. Tapping one zooms the pair up to fill the screen (.dz),
+   both leaves swing outwards to reveal the surprise, then close by themselves.
    ========================================================================= */
-/* 3D faces only on doors that are open or opening (backface-visibility makes GPU layers) */
+/* leaf shapes follow the doorway's top: arched, round or square */
+.s-arch .door.l { border-radius: 100% 0 3px 3px / 14% 0 3px 3px; } .s-arch .door.r { border-radius: 0 100% 3px 3px / 0 14% 3px 3px; }
+.s-round .door.l { border-radius: 100% 0 3px 3px / 28% 0 3px 3px; } .s-round .door.r { border-radius: 0 100% 3px 3px / 0 28% 3px 3px; }
+.s-square .door.l { border-radius: 3px 0 0 3px; } .s-square .door.r { border-radius: 0 3px 3px 0; }
+.house.grand .door.l, .grand-door .door.l { border-radius: 100% 0 3px 3px / 20% 0 3px 3px; }
+.house.grand .door.r, .grand-door .door.r { border-radius: 0 100% 3px 3px / 0 20% 3px 3px; }
+/* the seam between the leaves */
+.door.l { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .28), inset -2px 0 3px rgba(0, 0, 0, .25); }
+.door.r { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .28), inset 2px 0 3px rgba(0, 0, 0, .25); }
+.door.l::before, .door.l::after, .door.r::before, .door.r::after { left: 20%; right: 20%; }
+/* decoration that straddles both leaves rides on the left one */
+.door .span { position: absolute; top: 0; bottom: 0; left: 0; width: 200%; pointer-events: none; z-index: 1; }
+.door .deco.knocker { width: 40%; top: 22%; }
+.door .deco.window { left: 18%; right: 18%; }
+
+/* an opened house closes its doors again: just the check badge and a warm glow */
+.house.opened .door, .house.opened .door.l, .house.opened .door.r { transform: none; }
+.house.grand.opened .big-wreath { opacity: 1; transform: translateX(-50%); }
+/* the house's own doors step aside while their big twin is on screen */
+.house.zooming .doorway > .door, .house.zooming .big-wreath { visibility: hidden; }
+
+/* ---------- the zoomed pair of doors */
 .door-back { display: none; }
-.house.opened .door, .house.opening-now .door { transform-style: preserve-3d; }
-.house.opened .door > *, .house.opened .door::before, .house.opened .door::after,
-.house.opening-now .door > *, .house.opening-now .door::before, .house.opening-now .door::after { -webkit-backface-visibility: hidden; backface-visibility: hidden; }
-.house.opened .door-back, .house.opening-now .door-back { display: block; }
+.dz { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.dz-veil { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, rgba(40, 22, 18, .72), rgba(10, 6, 5, .94)); }
+.dz-light {
+  position: absolute; left: 50%; top: 50%; width: 140vmax; height: 140vmax; margin: -70vmax 0 0 -70vmax; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle, rgba(255, 228, 170, .55) 0%, rgba(255, 190, 110, .18) 30%, transparent 60%);
+}
+.dz .dz-frame { position: absolute; aspect-ratio: auto; transform-origin: 0 0; will-change: transform; }
+.dz .dz-frame::before { box-shadow: 0 20px 60px rgba(0, 0, 0, .55), inset 0 0 0 2px rgba(0, 0, 0, .08); } /* stone frame */
+.dz .door { transform-style: preserve-3d; will-change: transform; z-index: 2; }
+.dz .door > *, .dz .door::before, .dz .door::after { -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.dz .door-back { display: block; }
+.dz .interior .glow { animation: breathe 2.6s ease-in-out infinite; }
+.dz .interior .gift { opacity: 1; transform: scale(1); font-size: 26cqw; }
+.dz .dz-frame { container-type: inline-size; }
+.dz .deco.window { background-color: #ffc98a; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .45), 0 0 18px rgba(255, 190, 120, .6); }
+.dz .padlock { display: none; }
 .door-back {
   position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   transform: rotateY(180deg) translateZ(.5px);
   background: linear-gradient(90deg, rgba(0, 0, 0, .32), rgba(0, 0, 0, .12)), var(--door);
   box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .35);
 }
-.door-back::before, .door-back::after { content: ''; position: absolute; left: 18%; right: 18%; border-radius: 3px; box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .28); }
+.door-back::before, .door-back::after { content: ''; position: absolute; left: 20%; right: 20%; border-radius: 3px; box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .28); }
 .door-back::before { top: 12%; height: 34%; }
 .door-back::after { top: 54%; height: 34%; }
-.house.opened .door { transform: rotateY(-115deg); }
-.house.opened .door.r { transform: rotateY(115deg); }
-/* an open door sits in front of the lamps and casts a soft shadow on the wall */
-.house.opened .door, .house.opening-now .door { z-index: 4; }
-.house.opened .doorway::after {
-  content: ''; position: absolute; z-index: 1; top: 4%; bottom: 0; right: 100%; width: 34%; pointer-events: none;
-  background: linear-gradient(to left, rgba(0, 0, 0, .3), rgba(0, 0, 0, 0));
-}
-.house.opened .doorway.double::after {
-  left: -30%; right: -30%; width: auto;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, .3) 18.75%, transparent 18.75% 81.25%, rgba(0, 0, 0, .3) 81.25%, rgba(0, 0, 0, 0));
-}
-@media (hover: hover) {
-  .house:not(.opened):hover .door:not(.l):not(.r) { transform: rotateY(-14deg); }
-}
+.door.l { z-index: 3; } /* above the right leaf, so a wreath on the seam shows whole */
