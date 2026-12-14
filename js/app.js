@@ -61,6 +61,13 @@ function safeUrl(u) {
     return /^https?:$/.test(url.protocol) ? url.href : '';
   } catch { return ''; }
 }
+const BLOB_HOST = /\.public\.blob\.vercel-storage\.com$/;
+// local media lives in IndexedDB (mediaId); shared media is a Vercel Blob URL (src)
+async function mediaSrc(it) {
+  if (it.mediaId) return media.url(it.mediaId);
+  if (!it.src) return '';
+  try { const u = new URL(it.src); return u.protocol === 'https:' && BLOB_HOST.test(u.hostname) ? u.href : ''; } catch { return ''; }
+}
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 function songEmbed(u) {
@@ -407,24 +414,24 @@ async function itemHTML(it, idx) {
     case 'note':
       return `<article class="rv rv-note" ${d}><div class="paper"><p>${esc(it.text).replace(/\n/g, '<br>')}</p>${state.cal.from ? `<span class="sig">— ${esc(state.cal.from)}</span>` : ''}</div></article>`;
     case 'photo': {
-      const u = await media.url(it.mediaId);
+      const u = await mediaSrc(it);
       if (!u) return '';
       return `<article class="rv rv-photo" ${d}><figure class="polaroid" style="--tilt:${idx % 2 ? 2.5 : -2.5}deg"><span class="tape"></span><img src="${u}" alt="${esc(it.caption || 'photo')}" loading="lazy"/>${it.caption ? `<figcaption>${esc(it.caption)}</figcaption>` : ''}</figure></article>`;
     }
     case 'video': {
-      const u = await media.url(it.mediaId);
+      const u = await mediaSrc(it);
       if (!u) return '';
       return `<article class="rv rv-video" ${d}><div class="vframe"><video src="${u}#t=0.1" playsinline controls preload="metadata"></video><span class="vlabel">${icon('video')} video note</span></div>${it.caption ? `<p class="cap">${esc(it.caption)}</p>` : ''}</article>`;
     }
     case 'voice': {
-      const u = await media.url(it.mediaId);
+      const u = await mediaSrc(it);
       if (!u) return '';
       const bars = Array.from({ length: 28 }, (_, i) => `<i style="--h:${(30 + Math.abs(Math.sin(i * 1.7 + idx)) * 70).toFixed(0)}%;--j:${i}"></i>`).join('');
       return `<article class="rv rv-voice" ${d}><div class="voice-card"><button class="vplay" data-a="vplay" aria-label="Play voice note">${icon('play')}</button><div class="vbars">${bars}</div><span class="vtime">voice note</span><audio src="${u}" preload="metadata"></audio></div>${it.caption ? `<p class="cap">${esc(it.caption)}</p>` : ''}</article>`;
     }
     case 'song': {
       const emb = it.url ? songEmbed(it.url) : null;
-      const au = it.mediaId ? await media.url(it.mediaId) : '';
+      const au = await mediaSrc(it);
       const url = safeUrl(it.url);
       let player = '';
       if (au) player = `<div class="vinyl-row"><div class="vinyl"><div class="label">${icon('heart')}</div></div><div class="vinyl-meta"><b>${esc(it.title || 'A song for you')}</b><span>${esc(it.artist || '')}</span><button class="btn primary sm" data-a="vinyl">${icon('play')} play</button></div><audio src="${au}" preload="metadata"></audio></div>`;
@@ -832,20 +839,19 @@ function openSettings() {
 
 function openShare() {
   const c = state.cal;
-  const dropped = share.countMedia(c);
   const filled = filledCount();
   sheet('share', `
     <header class="sheet-head"><h2>${icon('gift')} send your calendar</h2><button class="icon-btn close" data-a="close-sheet" aria-label="Close">${icon('x')}</button></header>
     <div class="sheet-scroll">
       <div class="share-hero"><div class="env"><div class="env-flap"></div><div class="env-letter">${icon('heart')}</div></div>
         <p>${filled ? `${plural(filled, 'day')} filled with love${c.to ? ` for <b>${esc(c.to)}</b>` : ''}.` : 'Your calendar is still empty. Fill a few ornaments first!'}</p></div>
-      <button class="share-opt" data-a="send-file">
-        <span class="so-ico">${icon('gift')}</span>
-        <span class="so-body"><b>Send as a gift file</b><small>Includes everything: photos, video notes, voice notes and uploaded songs. Share it via WhatsApp, Messages, AirDrop, email… They open it in this app with “Open a gift file”.</small></span>
-      </button>
       <button class="share-opt" data-a="send-link">
         <span class="so-ico">${icon('link')}</span>
-        <span class="so-body"><b>Send a magic link</b><small>One tap to open, nothing to download. Holds notes, songs (links), gift cards, links and coupons.${dropped ? ` <em>${plural(dropped, 'photo/video/voice item')} can’t fit in a link: use the gift file for those.</em>` : ''}</small></span>
+        <span class="so-body"><b>${c.share ? 'Update &amp; resend the magic link' : 'Send a magic link'}</b><small>One tap to open, nothing to install. Carries everything, including photos, video notes and voice notes.${c.share ? ' <em>Your link stays the same: edits show up on their side too.</em>' : ''}</small></span>
+      </button>
+      <button class="share-opt" data-a="send-file">
+        <span class="so-ico">${icon('download')}</span>
+        <span class="so-body"><b>Send as a gift file</b><small>Fully private: nothing is uploaded. One file to share via AirDrop, WhatsApp or email; they open it with “I received a gift file”.</small></span>
       </button>
       <button class="share-opt" data-a="mode" data-v="view">
         <span class="so-ico">${icon('eye')}</span>
@@ -934,17 +940,21 @@ function showEnvelope(cal) {
   });
 }
 
-async function receive(cal) {
+async function receive(cal, { shareId = null, silent = false } = {}) {
   normalise(cal);
-  const id = cal.id + '-r';
+  const id = shareId ? 'link-' + shareId : cal.id + '-r';
   const existing = await db.get('calendars', id);
-  const rec = { ...cal, id, role: 'received', opened: existing ? existing.opened : [], received: Date.now() };
+  const rec = { ...cal, id, role: 'received', shareId, opened: existing ? existing.opened : [], received: existing ? existing.received : Date.now() };
   // keep redeemed coupons from earlier copy
   if (existing) for (const [d, day] of Object.entries(rec.days)) for (const it of day.items) {
     const old = (existing.days[d]?.items || []).find((o) => o.id === it.id);
     if (old && old.redeemed) it.redeemed = true;
   }
   await db.put('calendars', rec);
+  if (silent) {
+    if (state.cal && state.cal.id === id) { state.cal = normalise(rec); if (!$('.layer', overlays)) refreshOrnaments(); }
+    return;
+  }
   await setActive(rec);
   closeLayer('.welcome');
   closeLayer('.sheet-wrap');
@@ -1176,10 +1186,30 @@ document.addEventListener('click', async (e) => {
     }
     case 'send-link': {
       if (!filledCount()) { toast('Fill at least one ornament first', 'gift'); break; }
-      const url = await share.makeLink(state.cal);
-      if (url.length > 60000) { toast('Too much to fit in a link. Please use the gift file instead.', 'x', 4000); break; }
+      const small = $('small', b), title = $('b', b);
+      const oldSmall = small.innerHTML;
+      b.classList.add('busy');
+      let url;
+      try {
+        title.textContent = 'Wrapping it up…';
+        const res = await share.publish(state.cal, ({ done, total, percentage }) => {
+          small.textContent = done < total ? `Uploading photos & videos: ${done + 1} of ${total}…` : 'Saving your calendar…';
+        });
+        state.cal.share = { id: res.id, key: res.key };
+        await save();
+        url = share.hostedLink(res.id);
+      } catch (err) {
+        console.error(err);
+        // no backend reachable (e.g. running locally): fall back to a text-only link
+        url = await share.makeLink(state.cal);
+        if (share.countMedia(state.cal)) toast('Couldn’t upload media right now, so this link carries text only. Try again later or use the gift file.', 'x', 5000);
+      }
+      b.classList.remove('busy');
+      title.textContent = 'Update & resend the magic link';
+      small.innerHTML = oldSmall;
       const res = await share.shareLink(url, `${state.cal.to ? state.cal.to + ', ' : ''}I made you an advent calendar ✨`);
       if (res === 'copied') toast('Magic link copied. Paste it to them ♥', 'copy', 3200);
+      if (res === 'shared') toast('Sent with love ♥', 'heart');
       if (res === 'failed') prompt('Copy this link:', url);
       break;
     }
@@ -1264,6 +1294,21 @@ async function boot() {
   fx.setSnow(+(localStorage.getItem('advent.snow') || 1));
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
+  const linkId = new URLSearchParams(location.search).get('c');
+  if (linkId) {
+    try {
+      const cal = await share.fetchShared(linkId);
+      history.replaceState(null, '', location.pathname);
+      await receive(cal, { shareId: linkId });
+      return;
+    } catch (err) {
+      console.error(err);
+      history.replaceState(null, '', location.pathname);
+      const existing = await db.get('calendars', 'link-' + linkId);
+      if (existing) { await setActive(existing); renderMain(); toast('Offline: showing the copy saved on this phone', 'x', 3500); return; }
+      toast(err.message || 'That link seems to be broken', 'x', 4500);
+    }
+  }
   if (/[#&]c=/.test(location.hash)) {
     try {
       const cal = await share.readLink(location.hash);
@@ -1280,6 +1325,14 @@ async function boot() {
   if (!cal) return showWelcome();
   await setActive(cal);
   renderMain();
+  syncReceived();
+}
+
+// pick up days the sender added after sending the link
+async function syncReceived() {
+  const c = state.cal;
+  if (!c || c.role !== 'received' || !c.shareId || !navigator.onLine) return;
+  try { await receive(await share.fetchShared(c.shareId), { shareId: c.shareId, silent: true }); } catch {}
 }
 
 // refresh countdown/locks when the day changes or app is resumed
@@ -1288,6 +1341,7 @@ document.addEventListener('visibilitychange', () => {
     const cd = $('.countdown');
     if (cd) cd.innerHTML = `${icon('sparkle')}${countdownText()}`;
     refreshOrnaments();
+    syncReceived();
   }
 });
 

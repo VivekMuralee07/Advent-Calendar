@@ -1,0 +1,14 @@
+{
+  "name": "advent-calendar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "vendor": "esbuild vendor-src/blob-client.js --bundle --format=esm --platform=browser --minify --outfile=js/vendor/blob-client.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "^1.1.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

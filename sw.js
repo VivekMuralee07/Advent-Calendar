@@ -1,9 +1,9 @@
 // Offline support: cache the app shell, stale-while-revalidate for everything same-origin
 // and for Google Fonts.
-const VERSION = 'advent-v1';
+const VERSION = 'advent-v2';
 const SHELL = [
   './', 'index.html', 'css/styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/db.js', 'js/scene.js', 'js/audio.js', 'js/share.js', 'js/recorder.js', 'js/icons.js', 'js/tree.js',
+  'js/app.js', 'js/db.js', 'js/scene.js', 'js/audio.js', 'js/share.js', 'js/recorder.js', 'js/icons.js', 'js/tree.js', 'js/vendor/blob-client.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
 
@@ -21,6 +21,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (url.origin === location.origin && url.pathname.startsWith('/api/')) return; // always live
   const cacheable = url.origin === location.origin || url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (!cacheable) return;
   e.respondWith(
