@@ -677,7 +677,7 @@ async function revealItems(day) {
   const items = itemsOf(day).map((it, n) => [it, n]).sort((a, b) => visual(a[0]) - visual(b[0]) || a[1] - b[1]).map((x) => x[0]);
   const parts = [];
   for (let i = 0; i < items.length; i++) parts.push(await itemHTML(items[i], i));
-  return parts.join('') || `<div class="rv-empty"><div class="empty-orn"></div><p>${state.cal.role === 'mine' ? 'Nothing here yet. Switch to <b>create</b> to fill this day.' : 'This one holds only a hug and a wish for a lovely day ✦'}</p></div>`;
+  return parts.join(''); // an empty day shows just its date: no filler message
 }
 function revealHeader(day) {
   return `<header class="rh">
@@ -1251,7 +1251,6 @@ async function createDemo() {
   put(1, { type: 'note', text: 'Welcome to December! Every day until Christmas there is a little something waiting behind a door, just for you. Ready? ✨' });
   put(2, { type: 'coupon', title: 'One breakfast in bed', details: 'Pancakes, berries and the good coffee.', expires: 'any lazy Sunday' });
   put(3, { type: 'song', url: 'https://www.youtube.com/watch?v=yXQViqx6GMY', title: 'All I Want for Christmas Is You', artist: 'Mariah Carey', why: 'Because it is impossible not to dance to it.' });
-  put(4, { type: 'note', text: 'Remember this morning? I still think about it every time it snows.' });
   put(4, { type: 'photo', mediaId: await demoPhoto(), caption: 'my favourite view' });
   put(5, { type: 'giftcard', brand: 'Cozy Books', amount: '$40', code: 'DEMO-7XQ2-XMAS', message: 'For a new story to curl up with.' });
   put(6, { type: 'link', url: 'https://en.wikipedia.org/wiki/Advent_calendar', title: 'The history of advent calendars', note: 'A little nerdy fun for you.' });
