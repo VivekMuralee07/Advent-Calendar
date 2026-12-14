@@ -177,6 +177,32 @@ function normalise(cal) {
 async function save() {
   state.cal.updated = Date.now();
   await db.put('calendars', state.cal);
+  if (state.cal.role === 'mine' && state.cal.share) queueSync(state.cal);
+}
+// once a calendar has a magic link, every edit is pushed to it in the background,
+// so the person you sent it to sees the change without a new link
+let syncTimer = 0, syncing = null, syncAgain = false;
+function queueSync(cal) {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => runSync(cal), 2500);
+}
+async function runSync(cal) {
+  if (syncing) { syncAgain = true; return; }
+  if (!navigator.onLine) { addEventListener('online', () => queueSync(cal), { once: true }); return; }
+  syncing = (async () => {
+    try {
+      const res = await share.publish(cal);
+      cal.share = { id: res.id, key: res.key };
+      await db.put('calendars', cal);
+      toast('Saved to your shared link', 'check', 1800);
+    } catch (err) {
+      console.error(err);
+      toast('Couldn’t update your shared link. Will retry.', 'x', 3000);
+      setTimeout(() => queueSync(cal), 30000);
+    }
+  })();
+  await syncing; syncing = null;
+  if (syncAgain) { syncAgain = false; runSync(cal); }
 }
 async function setActive(cal) {
   state.cal = normalise(cal);
@@ -612,7 +638,7 @@ async function itemHTML(it, idx) {
   const d = `style="--k:${idx}"`;
   switch (it.type) {
     case 'note':
-      return `<article class="rv rv-note" ${d}><div class="paper"><p>${esc(it.text).replace(/\n/g, '<br>')}</p>${state.cal.from ? `<span class="sig">— ${esc(state.cal.from)}</span>` : ''}</div></article>`;
+      return `<article class="rv rv-note" ${d}><div class="paper"><p>${esc(it.text).replace(/\n/g, '<br>')}</p></div></article>`;
     case 'photo': {
       const u = await mediaSrc(it);
       if (!u) return '';
@@ -683,7 +709,6 @@ function revealHeader(day) {
   return `<header class="rh">
         <span class="rh-month">${doorMonth(day)}</span>
         <span class="rh-num">${doorNum(day)}</span>
-        <span class="rh-sub">${esc(weekday(day))}${state.cal.from ? ` · with love from ${esc(state.cal.from)}` : ''}</span>
       </header>`;
 }
 // scratch cards, and music ducking while a video or voice note plays
@@ -1112,7 +1137,7 @@ function openShare() {
         <p>${filled ? `${plural(filled, 'day')} filled with love${c.to ? ` for <b>${esc(c.to)}</b>` : ''}.` : 'Your calendar is still empty. Fill a few ornaments first!'}</p></div>
       <button class="share-opt" data-a="send-link">
         <span class="so-ico">${icon('link')}</span>
-        <span class="so-body"><b>${c.share ? 'Update &amp; resend the magic link' : 'Send a magic link'}</b><small>One tap to open, nothing to install. Carries everything, including photos, video notes and voice notes.${c.share ? ' <em>Your link stays the same: edits show up on their side too.</em>' : ''}</small></span>
+        <span class="so-body"><b>${c.share ? 'Update &amp; resend the magic link' : 'Send a magic link'}</b><small>One tap to open, nothing to install. Carries everything, including photos, video notes and voice notes.${c.share ? ' <em>Your link stays the same, and your edits are saved to it automatically.</em>' : ''}</small></span>
       </button>
       <button class="share-opt" data-a="send-file">
         <span class="so-ico">${icon('download')}</span>
