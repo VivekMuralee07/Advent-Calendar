@@ -30,9 +30,9 @@ const TYPES = {
 const COLORS = ['ruby', 'gold', 'frost', 'emerald', 'plum', 'rose'];
 const PATTERNS = ['plain', 'stripe', 'dots', 'flake'];
 const SCENES = [
-  { id: 'midnight', label: 'midnight', icon: 'moon' },
-  { id: 'aurora', label: 'aurora', icon: 'sparkle' },
-  { id: 'dawn', label: 'rosy dawn', icon: 'heart' },
+  { id: 'midnight', label: 'candlelight', icon: 'moon' },
+  { id: 'aurora', label: 'evergreen', icon: 'sparkle' },
+  { id: 'dawn', label: 'morning', icon: 'heart' },
 ];
 const NOTE_PROMPTS = [
   'The moment I knew you were my person was…',
@@ -90,52 +90,88 @@ function songEmbed(u) {
 }
 
 // ---------------------------------------------------------------- dates
+// A calendar has `count` doors (1..31) starting on `start` (YYYY-MM-DD).
+// Door k opens on start + (k-1) days; content is keyed by door number k.
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const pad = (n) => String(n).padStart(2, '0');
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 function defaultYear() {
   const n = new Date();
   return n.getMonth() === 11 && n.getDate() > 25 ? n.getFullYear() + 1 : n.getFullYear();
+}
+const clampCount = (n) => Math.min(31, Math.max(1, Math.round(+n) || 25));
+// default first day: the last door lands on Christmas Day; 26+ doors start Dec 1
+function defaultStart(count, year = defaultYear()) {
+  return iso(new Date(year, 11, count <= 25 ? 26 - count : 1));
+}
+function parseISO(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+}
+function doorDate(k, c = state.cal) {
+  const s = parseISO(c.start) || new Date(defaultYear(), 11, 1);
+  return new Date(s.getFullYear(), s.getMonth(), s.getDate() + k - 1);
+}
+const doorNum = (k, c) => doorDate(k, c).getDate();
+const doorMonth = (k, c) => MONTHS[doorDate(k, c).getMonth()];
+const doorShort = (k) => `${doorMonth(k).slice(0, 3)} ${doorNum(k)}`;
+const doorLong = (k) => `${doorMonth(k)} ${doorNum(k)}`;
+const doorList = (c = state.cal) => Array.from({ length: c.count }, (_, i) => i + 1);
+// what the final, grand door celebrates
+function finaleName(c = state.cal) {
+  const d = doorDate(c.count, c);
+  const md = d.getMonth() * 100 + d.getDate();
+  return { 1124: 'Christmas Eve', 1125: 'Christmas Day', 1126: 'Boxing Day', 1131: "New Year's Eve", 1: "New Year's Day" }[md] || 'the final door';
+}
+function rangeText(c) {
+  const a = doorDate(1, c), b = doorDate(c.count, c);
+  const f = (d) => `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`;
+  return c.count === 1 ? f(a) : `${f(a)} – ${f(b)}${b.getFullYear() !== a.getFullYear() ? ` ${b.getFullYear()}` : `, ${b.getFullYear()}`}`;
 }
 const todayMid = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
 function isUnlocked(day) {
   const c = state.cal;
   if (!c.lock) return true;
-  return new Date() >= new Date(c.year, 11, day);
+  return new Date() >= doorDate(day);
 }
-function isToday(day) {
-  const n = new Date();
-  return n.getFullYear() === state.cal.year && n.getMonth() === 11 && n.getDate() === day;
-}
-function daysUntil(day) {
-  return Math.round((new Date(state.cal.year, 11, day) - todayMid()) / 864e5);
-}
-const weekday = (d) => new Date(state.cal.year, 11, d).toLocaleDateString(undefined, { weekday: 'long' });
+const isToday = (day) => +doorDate(day) === +todayMid();
+const daysUntil = (day) => Math.round((doorDate(day) - todayMid()) / 864e5);
+const weekday = (d) => doorDate(d).toLocaleDateString(undefined, { weekday: 'long' });
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function countdownText() {
-  const y = state.cal.year;
+  const c = state.cal;
   const t = todayMid();
-  const first = new Date(y, 11, 1), xmas = new Date(y, 11, 25);
-  if (t < first) return `${plural(Math.round((first - t) / 864e5), 'day')} until the first window`;
-  const d = Math.round((xmas - t) / 864e5);
-  if (d > 1) return `${plural(d, 'sleep')} until Christmas`;
-  if (d === 1) return 'Christmas Eve · one more sleep';
-  if (d === 0) return 'Merry Christmas!';
-  return 'Hope your Christmas was magical';
+  const first = doorDate(1), last = doorDate(c.count);
+  if (t < first) return `${plural(Math.round((first - t) / 864e5), 'day')} until the first door`;
+  const d = Math.round((last - t) / 864e5);
+  const fin = finaleName();
+  const xmas = fin === 'Christmas Day';
+  if (d > 1) return xmas ? `${plural(d, 'sleep')} until Christmas` : `${plural(d, 'day')} until ${fin === 'the final door' ? 'the final door' : fin}`;
+  if (d === 1) return xmas ? 'Christmas Eve · one more sleep' : 'one more sleep until the last door';
+  if (d === 0) return xmas ? 'Merry Christmas!' : fin === "New Year's Day" ? 'Happy New Year!' : 'The final door is open today';
+  return xmas ? 'Hope your Christmas was magical' : 'Every door is open now';
 }
 
 // ---------------------------------------------------------------- data
-function newCalendar({ title, to, from } = {}) {
+function newCalendar({ title, to, from, count = 25, start } = {}) {
+  count = clampCount(count);
   const days = {};
-  for (let d = 1; d <= 25; d++) days[d] = { items: [] };
-  return { id: uid(), role: 'mine', title: title || 'Our December', to: to || '', from: from || '', year: defaultYear(), lock: true, order: 'shuffled', days, created: Date.now(), opened: [] };
+  for (let d = 1; d <= count; d++) days[d] = { items: [] };
+  return { id: uid(), role: 'mine', title: title || 'Our December', to: to || '', from: from || '', count, start: parseISO(start) ? start : defaultStart(count), lock: true, order: 'shuffled', days, created: Date.now(), opened: [] };
 }
 function normalise(cal) {
   cal.days = cal.days || {};
-  for (let d = 1; d <= 25; d++) { cal.days[d] = cal.days[d] || { items: [] }; cal.days[d].items = cal.days[d].items || []; }
+  cal.count = clampCount(cal.count || 25);
+  if (!parseISO(cal.start)) cal.start = `${cal.year || defaultYear()}-12-01`; // legacy calendars: Dec 1-25
+  delete cal.year;
+  for (let d = 1; d <= cal.count; d++) { cal.days[d] = cal.days[d] || { items: [] }; cal.days[d].items = cal.days[d].items || []; }
+  // doors beyond the count keep their content (so shrinking is reversible) but are hidden
   cal.opened = cal.opened || [];
-  cal.year = cal.year || defaultYear();
   cal.lock = cal.lock !== false;
   cal.order = cal.order || 'shuffled';
-  cal.layout = cal.layout === 'tree' ? 'tree' : 'doors';
+  cal.layout = cal.layout === 'tree' && cal.count <= 25 ? 'tree' : 'doors';
+  if (cal.count > 25) cal.layout = 'doors';
   return cal;
 }
 async function save() {
@@ -154,8 +190,9 @@ async function markOpened(d) {
   if (state.cal.role === 'mine') { state.previewOpened.add(d); return; }
   if (!state.cal.opened.includes(d)) { state.cal.opened.push(d); await save(); }
 }
-const itemsOf = (d) => state.cal.days[d].items;
-const filledCount = () => Object.keys(state.cal.days).filter((d) => itemsOf(d).length).length;
+const itemsOf = (d) => (state.cal.days[d] ||= { items: [] }).items;
+const filledCount = () => doorList().filter((d) => itemsOf(d).length).length;
+const openedCount = () => doorList().filter((d) => isOpened(d)).length;
 
 // ---------------------------------------------------------------- toasts
 function toast(msg, ic = 'sparkle', ms = 2800) {
@@ -173,7 +210,7 @@ function setScene(id) {
     document.body.dataset.scene = id;
     localStorage.setItem('advent.scene', id);
     const meta = $('meta[name="theme-color"]');
-    meta.content = { midnight: '#0a1030', aurora: '#03161b', dawn: '#f6c9cf' }[id];
+    meta.content = { midnight: '#0c0809', aurora: '#060a08', dawn: '#cdbba6' }[id];
   };
   if (document.startViewTransition && !reduceMotion) document.startViewTransition(run);
   else run();
@@ -188,8 +225,8 @@ function renderMain() {
   document.body.classList.toggle('is-view', view);
   document.body.classList.toggle('is-edit', !view);
   const names = [c.to && `for ${esc(c.to)}`, c.from && `from ${esc(c.from)}`].filter(Boolean).join(' <i>✦</i> ');
-  const done = view ? Object.keys(c.days).filter((d) => isOpened(+d)).length : filledCount();
-  const pct = done / 25;
+  const done = view ? openedCount() : filledCount();
+  const pct = done / c.count;
   if (!treeCache) treeCache = treeSVG();
   const scene = SCENES.find((s) => s.id === document.body.dataset.scene) || SCENES[0];
 
@@ -201,7 +238,7 @@ function renderMain() {
         <h1 class="title ${c.title.length > 16 ? 'long' : ''}">${esc(c.title)}</h1>
         <p class="countdown">${icon('sparkle')}${countdownText()}</p>
       </div>
-      <div class="ring" style="--p:${pct}" title="${done} of 25 ${view ? 'opened' : 'filled'}">
+      <div class="ring" style="--p:${pct}" title="${done} of ${c.count} ${view ? 'opened' : 'filled'}">
         <svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" class="track"/><circle cx="22" cy="22" r="19" class="bar" pathLength="1"/></svg>
         <span><b>${done}</b><small>${view ? 'opened' : 'filled'}</small></span>
       </div>
@@ -251,7 +288,7 @@ function dayInfo(day) {
   const n = itemsOf(day).length;
   const cls = [];
   let badge = '';
-  let label = `December ${day}`;
+  let label = doorLong(day);
   if (view) {
     if (isOpened(day)) { cls.push('opened', 'lit'); badge = icon('check'); label += ', opened'; }
     else if (!isUnlocked(day)) { cls.push('locked'); badge = icon('lock'); label += ', locked'; }
@@ -262,7 +299,7 @@ function dayInfo(day) {
     if (n) { cls.push('lit'); badge = `<b>${n}</b>`; }
     label += n ? `, ${plural(n, 'surprise')}` : ', empty';
   }
-  return { cls, badge, label };
+  return { cls, badge, label, num: doorNum(day), month: doorMonth(day).slice(0, 3), final: day === state.cal.count, finale: finaleName() };
 }
 let villageColsNow = 0;
 function villageInner() {
@@ -272,54 +309,32 @@ function villageInner() {
 
 function ornamentsHTML() {
   const c = state.cal;
-  const view = state.mode === 'view';
-  const days = Array.from({ length: 24 }, (_, i) => i + 1);
+  const last = c.count;
+  const days = doorList().slice(0, -1);
   const order = c.order === 'shuffled' ? seededShuffle(days, c.id) : days;
+  // spread fewer baubles evenly over the 24 slots on the tree
+  const M = order.length;
+  const slotIdx = (i) => (M >= SLOTS.length ? i : M === 1 ? 11 : Math.round((i * (SLOTS.length - 1)) / (M - 1)));
   let html = '';
   order.forEach((day, i) => {
-    const s = SLOTS[i];
+    const s = SLOTS[slotIdx(i)];
     const color = COLORS[(day * 7 + 3) % COLORS.length];
     const pattern = PATTERNS[(day * 5 + 1) % PATTERNS.length];
-    const n = itemsOf(day).length;
-    const cls = [`b-${color}`, `p-${pattern}`];
-    let badge = '';
-    let label = `December ${day}`;
-    if (view) {
-      const unlocked = isUnlocked(day);
-      if (isOpened(day)) { cls.push('opened'); badge = icon('check'); label += ', opened'; }
-      else if (!unlocked) { cls.push('locked'); badge = icon('lock'); label += ', locked'; }
-      else { cls.push('ready'); label += ', ready to open'; }
-      if (isToday(day)) cls.push('today');
-    } else {
-      cls.push(n ? 'filled' : 'empty');
-      if (n) badge = `<b>${n}</b>`;
-      label += n ? `, ${plural(n, 'surprise')}` : ', empty';
-    }
+    const { cls, badge, label } = dayInfo(day);
+    const bcls = [`b-${color}`, `p-${pattern}`, ...cls.filter((x) => x !== 'lit')];
     html += `
-      <button class="bauble ${cls.join(' ')}" data-day="${day}" style="left:${s.x}%;top:${s.y}%;--i:${i};--row:${s.row};--sw:${(3.2 + ((day * 13) % 10) / 6).toFixed(2)}s" aria-label="${label}">
+      <button class="bauble ${bcls.join(' ')}" data-day="${day}" style="left:${s.x}%;top:${s.y}%;--i:${i};--row:${s.row};--sw:${(3.2 + ((day * 13) % 10) / 6).toFixed(2)}s" aria-label="${label}">
         <span class="string"></span>
-        <span class="orn"><span class="cap"></span><span class="ball"><span class="num">${day}</span></span></span>
+        <span class="orn"><span class="cap"></span><span class="ball"><span class="num">${doorNum(day)}</span></span></span>
         ${badge ? `<span class="badge">${badge}</span>` : ''}
       </button>`;
   });
-  // Day 25: the present
+  // the final door: the present under the tree
   {
-    const day = 25;
-    const cls = [];
-    let badge = '';
-    if (view) {
-      if (isOpened(day)) { cls.push('opened'); badge = icon('check'); }
-      else if (!isUnlocked(day)) { cls.push('locked'); badge = icon('lock'); }
-      else cls.push('ready');
-      if (isToday(day)) cls.push('today');
-    } else {
-      const n = itemsOf(day).length;
-      cls.push(n ? 'filled' : 'empty');
-      if (n) badge = `<b>${n}</b>`;
-    }
+    const { cls, badge, label } = dayInfo(last);
     html += `
-      <button class="present ${cls.join(' ')}" data-day="25" style="left:${PRESENT.x}%;top:${PRESENT.y}%" aria-label="December 25">
-        <span class="box"><span class="lid"></span><span class="bow"><i></i><i></i></span><span class="tag">25</span></span>
+      <button class="present ${cls.filter((x) => x !== 'lit').join(' ')}" data-day="${last}" style="left:${PRESENT.x}%;top:${PRESENT.y}%" aria-label="${label}">
+        <span class="box"><span class="lid"></span><span class="bow"><i></i><i></i></span><span class="tag">${doorNum(last)}</span></span>
         ${badge ? `<span class="badge">${badge}</span>` : ''}
       </button>`;
   }
@@ -332,9 +347,9 @@ function refreshOrnaments() {
   o.classList.add('no-intro');
   const c = state.cal;
   const view = state.mode === 'view';
-  const done = view ? Object.keys(c.days).filter((d) => isOpened(+d)).length : filledCount();
+  const done = view ? openedCount() : filledCount();
   const ring = $('.ring');
-  if (ring) { ring.style.setProperty('--p', done / 25); ring.querySelector('b').textContent = done; }
+  if (ring) { ring.style.setProperty('--p', done / c.count); ring.querySelector('b').textContent = done; }
 }
 
 // ---------------------------------------------------------------- day tap
@@ -367,9 +382,9 @@ async function onDayTap(day, el) {
     const n = daysUntil(day);
     if (state.cal.role === 'mine') {
       state.peek.add(day);
-      toast(`Locked for them until Dec ${day}. Tap again to peek (only you can).`, 'lock', 3400);
+      toast(`Locked for them until ${doorShort(day)}. Tap again to peek (only you can).`, 'lock', 3400);
     } else {
-      toast(n === 1 ? `Not yet! This one opens tomorrow ❄︎` : `Patience! Opens in ${n} days, on December ${day} ❄︎`, 'lock');
+      toast(n === 1 ? `Not yet! This one opens tomorrow ❄︎` : `Patience! Opens in ${n} days, on ${doorLong(day)} ❄︎`, 'lock');
     }
     return;
   }
@@ -426,7 +441,7 @@ async function playDoorOpening(day, el) {
 
 async function playOpening(day, el) {
   if (el.classList.contains('house')) return playDoorOpening(day, el);
-  const isPresent = day === 25;
+  const isPresent = day === state.cal.count;
   const src = isPresent ? el.querySelector('.box') : el.querySelector('.ball');
   const r = src.getBoundingClientRect();
   const W = window.innerWidth, H = window.innerHeight;
@@ -436,11 +451,11 @@ async function playOpening(day, el) {
   const colorCls = [...el.classList].filter((c) => c.startsWith('b-') || c.startsWith('p-')).join(' ');
   ov.innerHTML = isPresent
     ? `<div class="op-veil"></div><div class="op-flash"></div>
-       <div class="op-obj present-big"><span class="box"><span class="lid"></span><span class="bow"><i></i><i></i></span><span class="tag">25</span></span></div>`
+       <div class="op-obj present-big"><span class="box"><span class="lid"></span><span class="bow"><i></i><i></i></span><span class="tag">${doorNum(day)}</span></span></div>`
     : `<div class="op-veil"></div><div class="op-flash"></div>
        <div class="op-obj ${colorCls}">
-         <span class="half l"><span class="ball"><span class="num">${day}</span></span></span>
-         <span class="half r"><span class="ball"><span class="num">${day}</span></span></span>
+         <span class="half l"><span class="ball"><span class="num">${doorNum(day)}</span></span></span>
+         <span class="half r"><span class="ball"><span class="num">${doorNum(day)}</span></span></span>
        </div>`;
   overlays.appendChild(ov);
   const obj = ov.querySelector('.op-obj');
@@ -564,25 +579,25 @@ async function openReveal(day, fromAnimation = false) {
   const items = itemsOf(day);
   const parts = [];
   for (let i = 0; i < items.length; i++) parts.push(await itemHTML(items[i], i));
-  const opened = Array.from({ length: 25 }, (_, i) => i + 1).filter((d) => state.mode === 'edit' || isUnlocked(d) || isOpened(d));
+  const opened = doorList().filter((d) => state.mode === 'edit' || isUnlocked(d) || isOpened(d));
   const idx = opened.indexOf(day);
   const prev = idx > 0 ? opened[idx - 1] : null, next = idx >= 0 && idx < opened.length - 1 ? opened[idx + 1] : null;
   const el = document.createElement('div');
   el.className = 'reveal layer' + (fromAnimation ? ' from-burst' : '');
   el.innerHTML = `
     <div class="reveal-backdrop" data-a="close-reveal"></div>
-    <section class="reveal-card" role="dialog" aria-modal="true" aria-label="December ${day}">
+    <section class="reveal-card" role="dialog" aria-modal="true" aria-label="${doorLong(day)}">
       <button class="icon-btn close" data-a="close-reveal" aria-label="Close">${icon('x')}</button>
       <header class="rh">
-        <span class="rh-month">December</span>
-        <span class="rh-num">${day}</span>
+        <span class="rh-month">${doorMonth(day)}</span>
+        <span class="rh-num">${doorNum(day)}</span>
         <span class="rh-sub">${esc(weekday(day))}${state.cal.from ? ` · with love from ${esc(state.cal.from)}` : ''}</span>
       </header>
       <div class="rv-list">${parts.join('') || `<div class="rv-empty"><div class="empty-orn"></div><p>${state.cal.role === 'mine' ? 'Nothing here yet. Switch to <b>create</b> to fill this day.' : 'This one holds only a hug and a wish for a lovely day ✦'}</p></div>`}</div>
       <footer class="rf">
-        <button class="btn ghost sm" data-a="reveal-go" data-day="${prev ?? ''}" ${prev ? '' : 'disabled'}>${icon('left')} ${prev ? `Dec ${prev}` : ''}</button>
+        <button class="btn ghost sm" data-a="reveal-go" data-day="${prev ?? ''}" ${prev ? '' : 'disabled'}>${icon('left')} ${prev ? doorShort(prev) : ''}</button>
         <span class="rf-dots">✦</span>
-        <button class="btn ghost sm" data-a="reveal-go" data-day="${next ?? ''}" ${next ? '' : 'disabled'}>${next ? `Dec ${next}` : ''} ${icon('right')}</button>
+        <button class="btn ghost sm" data-a="reveal-go" data-day="${next ?? ''}" ${next ? '' : 'disabled'}>${next ? doorShort(next) : ''} ${icon('right')}</button>
       </footer>
     </section>`;
   overlays.appendChild(el);
@@ -715,7 +730,7 @@ function openEditor(day) {
   renderEditorBody(wrap);
 }
 function gotoEditorDay(d) {
-  if (d < 1 || d > 25) return;
+  if (d < 1 || d > state.cal.count) return;
   state.editorDay = d;
   state.form = null;
   const wrap = $('.sheet-wrap.editor');
@@ -728,9 +743,9 @@ function gotoEditorDay(d) {
 async function renderEditorBody(wrap = $('.sheet-wrap.editor')) {
   if (!wrap) return;
   const d = state.editorDay;
-  $('.ed-title', wrap).innerHTML = `<small>December</small><b>${d}</b><em>${esc(weekday(d))}${d === 25 ? ' · the big present' : ''}</em>`;
+  $('.ed-title', wrap).innerHTML = `<small>${doorMonth(d)}</small><b>${doorNum(d)}</b><em>${esc(weekday(d))}${d === state.cal.count ? ` · ${finaleName() === 'the final door' ? 'the grand finale' : esc(finaleName())}` : ''}</em>`;
   $('[data-a="ed-prev"]', wrap).disabled = d <= 1;
-  $('[data-a="ed-next"]', wrap).disabled = d >= 25;
+  $('[data-a="ed-next"]', wrap).disabled = d >= state.cal.count;
   renderForm(wrap);
   const items = itemsOf(d);
   const list = $('.ed-items', wrap);
@@ -868,7 +883,7 @@ async function submitForm(form) {
     vibrate(12);
     const r = form.getBoundingClientRect();
     fx.sparkle(r.left + r.width / 2, r.top + 40, 26);
-    toast(f.index != null ? 'Saved ✦' : `Tucked into December ${state.editorDay} ✦`, 'check', 1800);
+    toast(f.index != null ? 'Saved ✦' : `Tucked into ${doorLong(state.editorDay)} ✦`, 'check', 1800);
     renderEditorBody();
     refreshOrnaments();
   } catch (e) {
@@ -894,10 +909,56 @@ async function setFormBlob(blob) {
 }
 
 // ---------------------------------------------------------------- settings / share / library
+// ---------------------------------------------------------------- door count picker
+const PRESETS = [12, 24, 25, 31];
+function pickerSummary(count, start) {
+  const c = { count, start };
+  const fin = finaleName(c);
+  return `${rangeText(c)} · ${fin === 'the final door' ? 'grand finale on the last door' : `grand finale on ${fin}`}`;
+}
+function doorPicker(count, start) {
+  return `
+    <div class="door-picker" data-doorpicker>
+      <p class="label">how many doors?</p>
+      <div class="dp-row">
+        <button type="button" class="dp-step" data-dp="-1" aria-label="One fewer door" ${count <= 1 ? 'disabled' : ''}>−</button>
+        <output class="dp-count" aria-live="polite"><b>${count}</b><small>${count === 1 ? 'door' : 'doors'}</small></output>
+        <button type="button" class="dp-step" data-dp="1" aria-label="One more door" ${count >= 31 ? 'disabled' : ''}>+</button>
+      </div>
+      <div class="pills dp-presets">${PRESETS.map((n) => `<button type="button" class="pill ${n === count ? 'active' : ''}" data-dpset="${n}">${n}</button>`).join('')}</div>
+      <input type="hidden" name="count" value="${count}"/>
+      <label class="field"><span>first door opens on</span><input type="date" name="start" value="${start}" required/></label>
+      <p class="fine dp-range">${pickerSummary(count, start)}</p>
+    </div>`;
+}
+function updatePicker(box, count, keepStart = false) {
+  count = clampCount(count);
+  const cnt = $('[name="count"]', box), st = $('[name="start"]', box);
+  if (!keepStart) {
+    const cur = parseISO(st.value) || new Date(defaultYear(), 11, 1);
+    st.value = defaultStart(count, cur.getMonth() === 0 ? cur.getFullYear() - 1 : cur.getFullYear());
+  }
+  cnt.value = count;
+  $('.dp-count', box).innerHTML = `<b>${count}</b><small>${count === 1 ? 'door' : 'doors'}</small>`;
+  $$('[data-dpset]', box).forEach((b) => b.classList.toggle('active', +b.dataset.dpset === count));
+  $('.dp-range', box).textContent = parseISO(st.value) ? pickerSummary(count, st.value) : 'pick a start date';
+  $('[data-dp="-1"]', box).disabled = count <= 1;
+  $('[data-dp="1"]', box).disabled = count >= 31;
+  // the ornament tree has room for up to 25
+  const form = box.closest('form');
+  const tree = form && $('input[name="layout"][value="tree"]', form);
+  if (tree) {
+    tree.disabled = count > 25;
+    tree.closest('.pill-radio').title = count > 25 ? 'The tree holds up to 25 ornaments' : '';
+    if (count > 25 && tree.checked) $('input[name="layout"][value="doors"]', form).checked = true;
+  }
+  const b = $('.dp-count b', box);
+  if (b && !reduceMotion) b.animate([{ transform: 'scale(.7)', opacity: 0.3 }, { transform: 'scale(1)', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+}
+
 function openSettings() {
   const c = state.cal;
   const mine = c.role === 'mine';
-  const y = defaultYear();
   const snow = localStorage.getItem('advent.snow') || '1';
   const wrap = sheet('settings', `
     <header class="sheet-head"><h2>${icon('sliders')} settings</h2><button class="icon-btn close" data-a="close-sheet" aria-label="Close">${icon('x')}</button></header>
@@ -906,17 +967,17 @@ function openSettings() {
       <form class="stack" data-settings>
         ${field('title', 'calendar title', c.title, { placeholder: 'Our December' })}
         <div class="two">${field('to', 'for', c.to, { placeholder: 'their name' })}${field('from', 'from', c.from, { placeholder: 'your name' })}</div>
-        <label class="field"><span>year</span><select name="year">${[y - 1, y, y + 1].map((v) => `<option ${v === c.year ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label class="toggle"><input type="checkbox" name="lock" ${c.lock ? 'checked' : ''}/><i></i><span><b>Unlock one day at a time</b><small>Each ornament opens on its date in December. Turn off to let them open everything now.</small></span></label>
+        ${doorPicker(c.count, c.start)}
+        <label class="toggle"><input type="checkbox" name="lock" ${c.lock ? 'checked' : ''}/><i></i><span><b>Unlock one day at a time</b><small>Each door opens on its own date. Turn off to let them open everything now.</small></span></label>
         <div class="stack tight"><p class="label">design</p>
           <div class="pills">
-            <label class="pill-radio"><input type="radio" name="layout" value="doors" ${c.layout !== 'tree' ? 'checked' : ''}/><span>🚪 snowy doors</span></label>
-            <label class="pill-radio"><input type="radio" name="layout" value="tree" ${c.layout === 'tree' ? 'checked' : ''}/><span>🎄 ornament tree</span></label>
+            <label class="pill-radio"><input type="radio" name="layout" value="doors" ${c.layout !== 'tree' ? 'checked' : ''}/><span>little doors</span></label>
+            <label class="pill-radio" ${c.count > 25 ? 'title="The tree holds up to 25 ornaments"' : ''}><input type="radio" name="layout" value="tree" ${c.layout === 'tree' ? 'checked' : ''} ${c.count > 25 ? 'disabled' : ''}/><span>ornament tree</span></label>
           </div></div>
         <label class="toggle"><input type="checkbox" name="shuffle" ${c.order === 'shuffled' ? 'checked' : ''}/><i></i><span><b>Shuffle the days</b><small>Mix up the numbers like a treasure hunt.</small></span></label>
         <button class="btn primary" type="submit">${icon('check')} save changes</button>
       </form>` : `
-      <div class="info-card"><b>${esc(c.title)}</b><p>${c.from ? `A calendar from ${esc(c.from)}. ` : ''}You opened ${c.opened.length} of 25.</p></div>`}
+      <div class="info-card"><b>${esc(c.title)}</b><p>${c.from ? `A calendar from ${esc(c.from)}. ` : ''}You opened ${c.opened.filter((d) => d <= c.count).length} of ${c.count}.</p></div>`}
       <div class="stack">
         <p class="label">snowfall</p>
         <div class="pills" role="radiogroup">${[['0.3', 'light'], ['1', 'cozy'], ['2', 'blizzard']].map(([v, l]) => `<button class="pill ${snow === v ? 'active' : ''}" data-a="snow" data-v="${v}">${l}</button>`).join('')}</div>
@@ -963,7 +1024,7 @@ async function openLibrary() {
         ${all.map((c) => `
           <button class="lib-item ${state.cal && c.id === state.cal.id ? 'current' : ''}" data-a="switch" data-id="${esc(c.id)}">
             <span class="lib-orn b-${COLORS[(c.id.charCodeAt(0) + c.id.charCodeAt(1)) % COLORS.length]}"><span class="ball"></span></span>
-            <span class="lib-body"><b>${esc(c.title)}</b><small>${c.role === 'mine' ? `made by you${c.to ? ` for ${esc(c.to)}` : ''}` : `received${c.from ? ` from ${esc(c.from)}` : ''}`} · ${c.year}</small></span>
+            <span class="lib-body"><b>${esc(c.title)}</b><small>${c.role === 'mine' ? `made by you${c.to ? ` for ${esc(c.to)}` : ''}` : `received${c.from ? ` from ${esc(c.from)}` : ''}`} · ${esc(rangeText(normalise({ ...c, days: { ...c.days } })))}</small></span>
             ${state.cal && c.id === state.cal.id ? `<span class="lib-cur">open</span>` : icon('right')}
           </button>`).join('')}
       </div>
@@ -985,10 +1046,11 @@ function showWelcome() {
     <div class="wl-inner">
       <div class="wl-orns"><span class="w-orn b-ruby"><span class="ball"></span></span><span class="w-orn b-gold"><span class="ball"></span></span><span class="w-orn b-frost"><span class="ball"></span></span></div>
       <h1 class="wl-title">${[...word].map((ch, i) => `<span style="--c:${i}">${ch}</span>`).join('')}</h1>
-      <p class="wl-sub">twenty-five little doors,<br/>one magical december</p>
+      <p class="wl-sub">a little door for every day,<br/>one warm and magical december</p>
       <form class="wl-form glass" data-welcome>
         <div class="two">${field('to', 'who is it for?', '', { placeholder: 'their name', required: true, extra: 'autocomplete="off"' })}${field('from', 'from', '', { placeholder: 'your name', extra: 'autocomplete="off"' })}</div>
         ${field('title', 'give it a name', '', { placeholder: 'Our December' })}
+        ${doorPicker(25, defaultStart(25))}
         <button class="btn primary big" type="submit">${icon('sparkle')} start decorating</button>
       </form>
       <div class="wl-alt">
@@ -1063,7 +1125,7 @@ async function demoPhoto() {
   c.width = 900; c.height = 700;
   const g = c.getContext('2d');
   const grd = g.createLinearGradient(0, 0, 900, 700);
-  grd.addColorStop(0, '#1b2a6b'); grd.addColorStop(1, '#c2426b');
+  grd.addColorStop(0, '#2a1a17'); grd.addColorStop(1, '#8a4a32');
   g.fillStyle = grd; g.fillRect(0, 0, 900, 700);
   for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.8})`; g.beginPath(); g.arc(Math.random() * 900, Math.random() * 700, Math.random() * 4, 0, 7); g.fill(); }
   g.fillStyle = '#fff'; g.font = 'italic 700 96px Fraunces, Georgia, serif'; g.textAlign = 'center';
@@ -1076,7 +1138,7 @@ async function createDemo() {
   const cal = newCalendar({ title: 'Twenty-Five Days of Us', to: 'Sam', from: 'Alex' });
   cal.lock = false;
   const put = (d, it) => cal.days[d].items.push({ id: uid(), ...it });
-  put(1, { type: 'note', text: 'Welcome to December! Every day until Christmas there is a little something hiding in this tree, just for you. Ready? ✨' });
+  put(1, { type: 'note', text: 'Welcome to December! Every day until Christmas there is a little something waiting behind a door, just for you. Ready? ✨' });
   put(2, { type: 'coupon', title: 'One breakfast in bed', details: 'Pancakes, berries and the good coffee.', expires: 'any lazy Sunday' });
   put(3, { type: 'song', url: 'https://www.youtube.com/watch?v=yXQViqx6GMY', title: 'All I Want for Christmas Is You', artist: 'Mariah Carey', why: 'Because it is impossible not to dance to it.' });
   put(4, { type: 'photo', mediaId: await demoPhoto(), caption: 'my favourite view' });
@@ -1097,6 +1159,14 @@ async function createDemo() {
 
 // ---------------------------------------------------------------- events
 document.addEventListener('click', async (e) => {
+  const dp = e.target.closest('[data-dp], [data-dpset]');
+  if (dp) {
+    const box = dp.closest('[data-doorpicker]');
+    const cur = +$('[name="count"]', box).value;
+    updatePicker(box, dp.dataset.dpset ? +dp.dataset.dpset : cur + +dp.dataset.dp);
+    sound.tap();
+    return;
+  }
   const day = e.target.closest('.bauble, .present, .house');
   if (day && !e.target.closest('.layer')) { onDayTap(+day.dataset.day, day); return; }
   const b = e.target.closest('[data-a]');
@@ -1330,7 +1400,7 @@ document.addEventListener('submit', async (e) => {
   if (form.matches('[data-welcome]')) {
     sound.unlock();
     const d = Object.fromEntries(new FormData(form).entries());
-    const cal = newCalendar({ title: d.title.trim(), to: d.to.trim(), from: d.from.trim() });
+    const cal = newCalendar({ title: d.title.trim(), to: d.to.trim(), from: d.from.trim(), count: +d.count, start: d.start });
     await db.put('calendars', cal);
     await setActive(cal);
     state.mode = 'edit';
@@ -1347,16 +1417,23 @@ document.addEventListener('submit', async (e) => {
   }
   if (form.matches('[data-settings]')) {
     const d = Object.fromEntries(new FormData(form).entries());
-    Object.assign(state.cal, { title: d.title.trim() || 'Our December', to: d.to.trim(), from: d.from.trim(), year: +d.year, lock: !!d.lock, order: d.shuffle ? 'shuffled' : 'ordered', layout: d.layout === 'tree' ? 'tree' : 'doors' });
+    const before = state.cal.count;
+    const count = clampCount(d.count);
+    Object.assign(state.cal, { title: d.title.trim() || 'Our December', to: d.to.trim(), from: d.from.trim(), count, start: parseISO(d.start) ? d.start : state.cal.start, lock: !!d.lock, order: d.shuffle ? 'shuffled' : 'ordered', layout: d.layout === 'tree' ? 'tree' : 'doors' });
+    normalise(state.cal);
     await save();
     closeLayer('.sheet-wrap');
     renderMain();
-    toast('Saved ✦', 'check', 1500);
+    const hidden = Object.keys(state.cal.days).filter((k) => +k > count && state.cal.days[k].items.length).length;
+    if (hidden) toast(`${plural(hidden, 'door')} beyond ${count} keep their surprises tucked away. Add doors back to see them.`, 'lock', 4200);
+    else if (count !== before) toast(`Now ${plural(count, 'door')} ✦ surprises stay with their door numbers`, 'check', 2600);
+    else toast('Saved ✦', 'check', 1500);
   }
 });
 
 document.addEventListener('change', async (e) => {
   const inp = e.target;
+  if (inp.matches('[data-doorpicker] [name="start"]')) { const box = inp.closest('[data-doorpicker]'); updatePicker(box, +$('[name="count"]', box).value, true); }
   if (inp.matches('[data-pick]')) {
     const f = inp.files && inp.files[0];
     if (f) await setFormBlob(f);

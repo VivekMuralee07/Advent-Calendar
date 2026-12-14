@@ -128,7 +128,7 @@ function drawSnow() {
 }
 
 // ---------- particles ----------
-const CONFETTI = ['#ff4d6d', '#ffd166', '#06d6a0', '#7bdff2', '#f7aef8', '#ffffff', '#e9c46a'];
+const CONFETTI = ['#dcb57e', '#f3e2bf', '#8a2c35', '#b0643c', '#fff6e8', '#c99a55', '#6e1f29'];
 
 function drawFx() {
   if (!particles.length) { fxCtx.clearRect(0, 0, W, H); return; }

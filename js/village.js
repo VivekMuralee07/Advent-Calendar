@@ -3,12 +3,13 @@
 // with double doors.
 import { seededShuffle } from './tree.js';
 
-const WALLS = ['cream', 'brick', 'sage', 'sky', 'blush', 'butter', 'slate'];
-const DOORS = ['red', 'green', 'navy', 'plum', 'mustard', 'teal', 'ivory'];
+// A restrained, warm palette: limewashed walls, heritage door colours, brass.
+const WALLS = ['ivory', 'linen', 'oat', 'clay', 'stone', 'ivory', 'cocoa'];
+const DOORS = ['burgundy', 'forest', 'walnut', 'charcoal', 'cream', 'sage', 'burgundy'];
 // door colours that look wrong on a given wall
-const CLASH = { cream: ['ivory', 'mustard'], butter: ['mustard', 'ivory'], sage: ['green', 'teal'], sky: ['navy', 'teal'], slate: ['navy'], brick: ['red', 'plum'], blush: ['red'] };
+const CLASH = { ivory: ['cream'], linen: ['cream'], oat: ['walnut', 'cream'], clay: ['burgundy', 'walnut'], stone: ['sage'], cocoa: ['walnut', 'charcoal'] };
 const SHAPES = ['arch', 'square', 'arch', 'round'];
-const DECOS = ['wreath', 'window', 'bow', 'wreath', 'star', 'swag'];
+const DECOS = ['wreath', 'window', 'knocker', 'wreath', 'swag', 'window'];
 const BULBS = ['l1', 'l2', 'l3', 'l4', 'l5'];
 
 export function villageCols() {
@@ -59,7 +60,7 @@ function doorLeaf(extra = '', deco = '') {
   return `<span class="door ${extra}"><span class="deco ${deco}"></span><span class="knob"></span><span class="padlock"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none"/></svg></span></span>`;
 }
 
-function house({ day, idx, row, col, cls, badge, label }) {
+function house({ day, idx, row, col, cls, badge, label, num }) {
   const wall = WALLS[(day * 5 + 2) % WALLS.length];
   let d = (day * 3 + 1) % DOORS.length;
   while ((CLASH[wall] || []).includes(DOORS[d])) d = (d + 1) % DOORS.length;
@@ -71,7 +72,7 @@ function house({ day, idx, row, col, cls, badge, label }) {
     <button class="house w-${wall} d-${DOORS[d]} s-${shape} ${cls.join(' ')}" data-day="${day}" style="--i:${idx};--r:${row};--c:${col};--h:${h}" aria-label="${label}">
       ${roofSVG(day, chimney)}
       <span class="wall">
-        <span class="sign"><b>${day}</b>${badge ? `<span class="badge">${badge}</span>` : ''}</span>
+        <span class="sign"><b>${num ?? day}</b>${badge ? `<span class="badge">${badge}</span>` : ''}</span>
         <span class="doorway">
           <span class="lamp"><i></i></span>
           <span class="interior"><span class="glow"></span><span class="gift">✦</span></span>
@@ -82,15 +83,15 @@ function house({ day, idx, row, col, cls, badge, label }) {
     </button>`;
 }
 
-function grand({ cls, badge, label }) {
+function grand(day, { cls, badge, label, num, month, finale }) {
   return `
     <div class="plaza">
       <span class="pine left" aria-hidden="true"></span>
-      <button class="house grand s-arch ${cls.join(' ')}" data-day="25" style="--i:30;--r:7;--c:0;--h:0" aria-label="${label}">
+      <button class="house grand s-arch ${cls.join(' ')}" data-day="${day}" style="--i:${day + 4};--r:7;--c:0;--h:0" aria-label="${label}">
         <span class="grand-star" aria-hidden="true">★</span>
-        ${roofSVG(25, false, true)}
+        ${roofSVG(day, false, true)}
         <span class="wall">
-          <span class="sign"><b>25</b><small>Christmas Day</small>${badge ? `<span class="badge">${badge}</span>` : ''}</span>
+          <span class="sign"><b>${num ?? day}</b><small>${finale && finale !== 'the final door' ? finale : `${month || ''} · the finale`}</small>${badge ? `<span class="badge">${badge}</span>` : ''}</span>
           <span class="doorway double">
             <span class="lamp l"><i></i></span><span class="lamp"><i></i></span>
             <span class="interior"><span class="glow"></span><span class="gift">✦</span></span>
@@ -104,15 +105,17 @@ function grand({ cls, badge, label }) {
     </div>`;
 }
 
-// dayInfo(day) -> { cls: [], badge: '', label: '' }
+// dayInfo(day) -> { cls: [], badge: '', label: '', num, month, finale }
+// The last door is always the grand building; the rest line the streets.
 export function villageHTML(cal, dayInfo, cols = villageCols()) {
-  const days = Array.from({ length: 24 }, (_, i) => i + 1);
+  const count = cal.count || 25;
+  const days = Array.from({ length: count - 1 }, (_, i) => i + 1);
   const order = cal.order === 'shuffled' ? seededShuffle(days, cal.id) : days;
   let html = '';
   for (let r = 0; r * cols < order.length; r++) {
     const rowDays = order.slice(r * cols, r * cols + cols);
     html += `<div class="street" style="--cols:${cols}">${rowDays.map((day, c) => house({ day, idx: r * cols + c, row: r, col: c, ...dayInfo(day) })).join('')}</div><div class="walk" style="--r:${r}"></div>`;
   }
-  html += grand(dayInfo(25)) + '<div class="walk last"></div>';
+  html += grand(count, dayInfo(count)) + '<div class="walk last"></div>';
   return html;
 }

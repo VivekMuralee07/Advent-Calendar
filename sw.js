@@ -1,6 +1,6 @@
 // Offline support. App files are fetched network-first so a new deploy shows up
 // immediately; the cache is only used when offline. Fonts are cache-first.
-const VERSION = 'advent-v3';
+const VERSION = 'advent-v4';
 const SHELL = [
   './', 'index.html', 'css/styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/scene.js', 'js/audio.js', 'js/share.js', 'js/recorder.js', 'js/icons.js', 'js/tree.js', 'js/village.js',
