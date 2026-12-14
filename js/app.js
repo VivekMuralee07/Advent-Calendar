@@ -340,16 +340,34 @@ function ornamentsHTML() {
   }
   return html;
 }
+function updateRing() {
+  const done = state.mode === 'view' ? openedCount() : filledCount();
+  const ring = $('.ring');
+  if (ring) { ring.style.setProperty('--p', done / state.cal.count); ring.querySelector('b').textContent = done; }
+}
 function refreshOrnaments() {
   const o = $('#app .ornaments') || $('#app .village');
   if (!o || o.classList.contains('village') !== (state.cal.layout !== 'tree')) return renderMain();
   o.innerHTML = o.classList.contains('village') ? villageInner() : ornamentsHTML();
   o.classList.add('no-intro');
-  const c = state.cal;
-  const view = state.mode === 'view';
-  const done = view ? openedCount() : filledCount();
-  const ring = $('.ring');
-  if (ring) { ring.style.setProperty('--p', done / c.count); ring.querySelector('b').textContent = done; }
+  updateRing();
+}
+// Update one door/ornament in place: far cheaper than rebuilding every house.
+const STATE_CLS = ['opened', 'locked', 'ready', 'lit', 'today', 'filled', 'empty', 'flown', 'opening-now'];
+function refreshDay(day) {
+  const el = $(`#app [data-day="${day}"]`);
+  if (!el) return refreshOrnaments();
+  const { cls, badge, label } = dayInfo(day);
+  el.classList.remove(...STATE_CLS);
+  el.classList.add(...(el.classList.contains('house') ? cls : cls.filter((x) => x !== 'lit')));
+  el.setAttribute('aria-label', label);
+  const host = el.querySelector('.sign') || el;
+  let b = host.querySelector(':scope > .badge');
+  if (badge) {
+    if (!b) { b = document.createElement('span'); b.className = 'badge'; host.appendChild(b); }
+    b.innerHTML = badge;
+  } else if (b) b.remove();
+  updateRing();
 }
 
 // ---------------------------------------------------------------- day tap
@@ -400,7 +418,7 @@ async function playDoorOpening(day, el) {
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   const dir = (l) => (l.classList.contains('r') ? -1 : 1);
   if (reduceMotion) {
-    await markOpened(day); refreshOrnaments();
+    await markOpened(day); refreshDay(day);
     return openReveal(day);
   }
   el.classList.add('opening-now');
@@ -416,7 +434,7 @@ async function playDoorOpening(day, el) {
   vibrate([15, 30, 40]);
   const swings = leaves.map((l) => l.animate([{ transform: 'rotateY(0)' }, { transform: `rotateY(${-108 * dir(l)}deg)` }],
     { duration: 950, easing: 'cubic-bezier(.2,.75,.25,1)', fill: 'forwards' }));
-  fx.burst(cx, cy, { confetti: 80, sparks: 45 });
+  fx.burst(cx, cy, { confetti: 60, sparks: 30 });
   const portal = document.createElement('div');
   portal.className = 'portal';
   Object.assign(portal.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
@@ -433,9 +451,8 @@ async function playDoorOpening(day, el) {
   const revealDone = openReveal(day, true);
   portal.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, easing: 'ease-out', fill: 'forwards' }).finished.then(() => portal.remove());
   await wait(200);
+  refreshDay(day); // .opened keeps the door ajar via CSS
   swings.forEach((a) => a.cancel());
-  el.classList.remove('opening-now');
-  refreshOrnaments();
   return revealDone;
 }
 
@@ -464,7 +481,7 @@ async function playOpening(day, el) {
 
   if (reduceMotion) {
     ov.remove(); el.classList.remove('flown');
-    await markOpened(day); refreshOrnaments();
+    await markOpened(day); refreshDay(day);
     return openReveal(day);
   }
 
@@ -488,7 +505,7 @@ async function playOpening(day, el) {
   // crack open
   sound.open();
   vibrate([15, 30, 40]);
-  fx.burst(W / 2, H / 2, { confetti: 120, sparks: 50 });
+  fx.burst(W / 2, H / 2, { confetti: 80, sparks: 36 });
   ov.querySelector('.op-flash').animate([{ opacity: 0, transform: 'scale(.2)' }, { opacity: 1, transform: 'scale(1.4)', offset: 0.25 }, { opacity: 0, transform: 'scale(2.4)' }], { duration: 900, easing: 'ease-out', fill: 'forwards' });
   if (isPresent) {
     const lid = obj.querySelector('.lid'), bow = obj.querySelector('.bow');
@@ -506,8 +523,7 @@ async function playOpening(day, el) {
   ov.querySelector('.op-veil').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' });
   await wait(520);
   ov.remove();
-  el.classList.remove('flown');
-  refreshOrnaments();
+  refreshDay(day);
   return revealDone;
 }
 
@@ -885,7 +901,7 @@ async function submitForm(form) {
     fx.sparkle(r.left + r.width / 2, r.top + 40, 26);
     toast(f.index != null ? 'Saved ✦' : `Tucked into ${doorLong(state.editorDay)} ✦`, 'check', 1800);
     renderEditorBody();
-    refreshOrnaments();
+    refreshDay(state.editorDay);
   } catch (e) {
     console.error(e);
     toast('Could not save. Your device storage may be full.', 'x', 4000);
@@ -1217,7 +1233,7 @@ document.addEventListener('click', async (e) => {
       const d = +b.dataset.day;
       if (d) {
         sound.tap();
-        if (state.mode === 'view' && !isOpened(d)) { await markOpened(d); refreshOrnaments(); fx.sparkle(window.innerWidth / 2, window.innerHeight * 0.2, 24); sound.open(); }
+        if (state.mode === 'view' && !isOpened(d)) { await markOpened(d); refreshDay(d); fx.sparkle(window.innerWidth / 2, window.innerHeight * 0.2, 24); sound.open(); }
         openReveal(d);
       }
       break;
@@ -1265,7 +1281,7 @@ document.addEventListener('click', async (e) => {
       if (!confirm(`Remove this ${TYPES[list[i].type].label}?`)) break;
       const [it] = list.splice(i, 1);
       if (it.mediaId) media.remove(it.mediaId);
-      await save(); renderEditorBody(); refreshOrnaments();
+      await save(); renderEditorBody(); refreshDay(state.editorDay);
       toast('Removed', 'trash', 1500);
       break;
     }
@@ -1464,6 +1480,14 @@ document.addEventListener('keydown', (e) => {
 async function boot() {
   document.body.dataset.scene = localStorage.getItem('advent.scene') || 'midnight';
   fx.start();
+  // While a card, sheet or intro covers the screen, pause everything behind it.
+  const syncCovered = () => {
+    const on = !!overlays.querySelector('.reveal, .sheet-wrap, .recorder');
+    document.body.classList.toggle('covered', on);
+    fx.setCovered(on);
+  };
+  new MutationObserver(syncCovered).observe(overlays, { childList: true });
+  syncCovered();
   fx.setSnow(+(localStorage.getItem('advent.snow') || 1));
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // when a new version takes over an already-controlled page, reload once to pick it up
