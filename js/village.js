@@ -1,0 +1,118 @@
+// "Door" layout: every day is the front door of a tiny snowy townhouse.
+// Houses stand in rows along snowy streets; Christmas Day is a grand building
+// with double doors.
+import { seededShuffle } from './tree.js';
+
+const WALLS = ['cream', 'brick', 'sage', 'sky', 'blush', 'butter', 'slate'];
+const DOORS = ['red', 'green', 'navy', 'plum', 'mustard', 'teal', 'ivory'];
+// door colours that look wrong on a given wall
+const CLASH = { cream: ['ivory', 'mustard'], butter: ['mustard', 'ivory'], sage: ['green', 'teal'], sky: ['navy', 'teal'], slate: ['navy'], brick: ['red', 'plum'], blush: ['red'] };
+const SHAPES = ['arch', 'square', 'arch', 'round'];
+const DECOS = ['wreath', 'window', 'bow', 'wreath', 'star', 'swag'];
+const BULBS = ['l1', 'l2', 'l3', 'l4', 'l5'];
+
+export function villageCols() {
+  const w = window.innerWidth;
+  return w >= 1100 ? 8 : w >= 700 ? 6 : 4;
+}
+
+function roofSVG(day, chimney, wide = false) {
+  const kind = wide ? 'grand' : ['gable', 'steep', 'step'][day % 3];
+  let roof, ridge;
+  if (kind === 'step') {
+    roof = 'M3 42 L18 42 L18 30 L32 30 L32 18 L44 18 L44 8 L56 8 L56 18 L68 18 L68 30 L82 30 L82 42 L97 42 Z';
+    ridge = 'M3 42 L18 42 L18 30 L32 30 L32 18 L44 18 L44 8 L56 8 L56 18 L68 18 L68 30 L82 30 L82 42 L97 42';
+  } else if (kind === 'steep') {
+    roof = 'M3 42 L50 2 L97 42 Z';
+    ridge = 'M2 43 L50 2 L98 43';
+  } else {
+    roof = 'M1 42 L50 10 L99 42 Z';
+    ridge = 'M0 43 L50 10 L100 43';
+  }
+  // icicles under the eave
+  let ice = 'M8 42';
+  for (let x = 8, k = day; x < 92; x += 6, k++) ice += ` L${x + 3} ${42 + 3 + ((k * 7) % 5)} L${x + 6} 42`;
+  ice += ' Z';
+  // fairy lights strung under the eave, continuing house to house
+  let bulbs = '';
+  [0.1, 0.3, 0.5, 0.7, 0.9].forEach((t, i) => {
+    const x = t * 100, y = 45 + 22 * t * (1 - t);
+    const c = BULBS[(day + i) % BULBS.length];
+    bulbs += `<g class="bulb ${c}" style="--bd:${(((day * 5 + i) * 0.37) % 3).toFixed(2)}s"><circle cx="${x}" cy="${y + 2}" r="4.5" class="halo"/><circle cx="${x}" cy="${y + 2}" r="1.9" class="core"/></g>`;
+  });
+  const attic = kind === 'step'
+    ? '<rect x="45" y="22" width="10" height="12" rx="5" class="attic"/><rect x="45" y="22" width="10" height="12" rx="5" class="attic-frame"/>'
+    : `<circle cx="50" cy="${kind === 'steep' ? 26 : 30}" r="${kind === 'grand' ? 6 : 5.5}" class="attic"/><circle cx="50" cy="${kind === 'steep' ? 26 : 30}" r="${kind === 'grand' ? 6 : 5.5}" class="attic-frame"/>`;
+  const chim = chimney ? '<g class="smoke"><circle cx="72.5" cy="6" r="3"/><circle cx="72.5" cy="6" r="3"/><circle cx="72.5" cy="6" r="3"/></g><rect x="68" y="12" width="9" height="18" class="chim"/><rect x="66.5" y="10" width="12" height="4" rx="1.5" class="snowcap"/>' : '';
+  return `<svg class="roof" viewBox="0 0 100 58" ${wide ? 'preserveAspectRatio="none"' : ''} aria-hidden="true">
+    ${chim}
+    <path d="${roof}" class="rf"/>
+    ${wide ? '' : attic}
+    <path d="${ridge}" class="rsnow"/>
+    <path d="${ice}" class="ice"/>
+    <path d="M0 45 Q50 57 100 45" class="wire"/>
+    ${bulbs}
+  </svg>`;
+}
+
+function doorLeaf(extra = '', deco = '') {
+  return `<span class="door ${extra}"><span class="deco ${deco}"></span><span class="knob"></span><span class="padlock"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none"/></svg></span></span>`;
+}
+
+function house({ day, idx, row, col, cls, badge, label }) {
+  const wall = WALLS[(day * 5 + 2) % WALLS.length];
+  let d = (day * 3 + 1) % DOORS.length;
+  while ((CLASH[wall] || []).includes(DOORS[d])) d = (d + 1) % DOORS.length;
+  const shape = SHAPES[(day * 7) % SHAPES.length];
+  const deco = DECOS[(day * 11 + 3) % DECOS.length];
+  const chimney = day % 4 === 1;
+  const h = ((day * 37) % 10) / 10;
+  return `
+    <button class="house w-${wall} d-${DOORS[d]} s-${shape} ${cls.join(' ')}" data-day="${day}" style="--i:${idx};--r:${row};--c:${col};--h:${h}" aria-label="${label}">
+      ${roofSVG(day, chimney)}
+      <span class="wall">
+        <span class="sign"><b>${day}</b>${badge ? `<span class="badge">${badge}</span>` : ''}</span>
+        <span class="doorway">
+          <span class="lamp"><i></i></span>
+          <span class="interior"><span class="glow"></span><span class="gift">✦</span></span>
+          ${doorLeaf('', deco)}
+        </span>
+        <span class="steps"></span>
+      </span>
+    </button>`;
+}
+
+function grand({ cls, badge, label }) {
+  return `
+    <div class="plaza">
+      <span class="pine left" aria-hidden="true"></span>
+      <button class="house grand s-arch ${cls.join(' ')}" data-day="25" style="--i:30;--r:7;--c:0;--h:0" aria-label="${label}">
+        <span class="grand-star" aria-hidden="true">★</span>
+        ${roofSVG(25, false, true)}
+        <span class="wall">
+          <span class="sign"><b>25</b><small>Christmas Day</small>${badge ? `<span class="badge">${badge}</span>` : ''}</span>
+          <span class="doorway double">
+            <span class="lamp l"><i></i></span><span class="lamp"><i></i></span>
+            <span class="interior"><span class="glow"></span><span class="gift">✦</span></span>
+            ${doorLeaf('l', 'panel')}${doorLeaf('r', 'panel')}
+            <span class="big-wreath"></span>
+          </span>
+          <span class="steps"></span>
+        </span>
+      </button>
+      <span class="pine right" aria-hidden="true"></span>
+    </div>`;
+}
+
+// dayInfo(day) -> { cls: [], badge: '', label: '' }
+export function villageHTML(cal, dayInfo, cols = villageCols()) {
+  const days = Array.from({ length: 24 }, (_, i) => i + 1);
+  const order = cal.order === 'shuffled' ? seededShuffle(days, cal.id) : days;
+  let html = '';
+  for (let r = 0; r * cols < order.length; r++) {
+    const rowDays = order.slice(r * cols, r * cols + cols);
+    html += `<div class="street" style="--cols:${cols}">${rowDays.map((day, c) => house({ day, idx: r * cols + c, row: r, col: c, ...dayInfo(day) })).join('')}</div><div class="walk" style="--r:${r}"></div>`;
+  }
+  html += grand(dayInfo(25)) + '<div class="walk last"></div>';
+  return html;
+}

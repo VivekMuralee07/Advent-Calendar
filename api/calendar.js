@@ -53,6 +53,7 @@ function clean(cal) {
     year: Number.isInteger(cal.year) ? cal.year : new Date().getFullYear(),
     lock: cal.lock !== false,
     order: cal.order === 'ordered' ? 'ordered' : 'shuffled',
+    layout: cal.layout === 'tree' ? 'tree' : 'doors',
     days,
   };
 }

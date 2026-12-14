@@ -875,3 +875,227 @@ body[data-scene='dawn'] .wl-title span { background-image: linear-gradient(180de
   .top { max-width: 760px; width: 100%; margin: 0 auto; }
 }
 @media (max-height: 720px) { .hint { display: none; } }
+
+/* =========================================================================
+   Door layout: a snowy street of tiny townhouses, one door per day
+   ========================================================================= */
+.stage:has(.village) { justify-content: flex-start; }
+.village { width: min(100%, 1000px); margin: 22px auto 0; }
+.street { position: relative; display: grid; grid-template-columns: repeat(var(--cols), 1fr); align-items: end; gap: 0 3px; padding: 0 2px; }
+.walk {
+  position: relative; height: 16px; margin: -3px -10px 26px; border-radius: 12px; z-index: 3;
+  background:
+    radial-gradient(ellipse 22px 9px at 10% 0, var(--snow) 98%, transparent) 0 0 / 60px 16px repeat-x,
+    linear-gradient(180deg, var(--snow) 30%, var(--snow-shade));
+  box-shadow: 0 8px 16px rgba(0, 0, 0, .28);
+}
+.walk.last { margin-bottom: 12px; }
+
+.w-cream { --wall: #f1e6d2; } .w-brick { --wall: #b4523f; } .w-sage { --wall: #9cb8a2; } .w-sky { --wall: #a9c3de; }
+.w-blush { --wall: #e9bdb6; } .w-butter { --wall: #f0d68f; } .w-slate { --wall: #5d6477; }
+.d-red { --door: #b3203a; } .d-green { --door: #1f6b4a; } .d-navy { --door: #24407a; } .d-plum { --door: #6a2f7e; }
+.d-mustard { --door: #c98f22; } .d-teal { --door: #1d7377; } .d-ivory { --door: #efe9dc; }
+.s-square { --rad: 3px; }
+.s-arch { --rad: 50% 50% 3px 3px / 14% 14% 3px 3px; }
+.s-round { --rad: 50% 50% 3px 3px / 28% 28% 3px 3px; }
+
+.house {
+  position: relative; display: flex; flex-direction: column; align-items: center; width: 100%;
+  container-type: inline-size; --roof: #3b4459;
+}
+.house:nth-child(3n+1) { --roof: #4a3f5c; } .house:nth-child(3n+2) { --roof: #2f4d55; }
+.village:not(.no-intro) .house { animation: houseRise .8s var(--spring) both; animation-delay: calc(.25s + var(--r) * .12s + var(--c) * .06s); }
+.village:not(.no-intro) .walk { animation: fadeIn .6s both; animation-delay: calc(.2s + var(--r) * .12s); }
+@keyframes houseRise { from { opacity: 0; transform: translateY(34px) scale(.9); } to { opacity: 1; transform: none; } }
+.house.boop { animation: housePop .5s var(--spring); }
+@keyframes housePop { 0% { transform: scale(1); } 35% { transform: scale(.95, 1.04); } 70% { transform: scale(1.03, .98); } 100% { transform: scale(1); } }
+
+.house .roof { position: relative; z-index: 2; display: block; width: 100%; overflow: visible; }
+.rf { fill: var(--roof); }
+.rsnow { fill: none; stroke: var(--snow); stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
+.ice { fill: rgba(228, 242, 255, .9); }
+.chim { fill: #7a3b2e; }
+.snowcap { fill: var(--snow); }
+.attic { fill: #2a2238; transition: fill .6s; }
+.attic-frame { fill: none; stroke: rgba(255, 255, 255, .7); stroke-width: 1.4; }
+.house.lit .attic { fill: #ffd27a; }
+.house .wire { stroke-width: .7; }
+.smoke circle { fill: rgba(240, 244, 255, .55); transform-box: fill-box; transform-origin: center; animation: smoke 4.5s linear infinite; opacity: 0; }
+.smoke circle:nth-child(2) { animation-delay: 1.5s; } .smoke circle:nth-child(3) { animation-delay: 3s; }
+@keyframes smoke { 0% { transform: translate(0, 0) scale(.6); opacity: 0; } 15% { opacity: .9; } 100% { transform: translate(8px, -26px) scale(2.2); opacity: 0; } }
+
+.wall {
+  position: relative; z-index: 1; width: 86%; margin-top: -16%;
+  padding-top: calc(4% + var(--h) * 12%);
+  display: flex; flex-direction: column; align-items: center;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, .14), transparent 16%, transparent 84%, rgba(0, 0, 0, .18)),
+    repeating-linear-gradient(180deg, transparent 0 7px, rgba(0, 0, 0, .055) 7px 8px),
+    var(--wall);
+  box-shadow: inset 0 8px 10px rgba(0, 0, 0, .2);
+}
+.wall::after { /* snow drift at the foot of the wall */
+  content: ''; position: absolute; left: -5%; right: -5%; bottom: -2px; height: 0; padding-bottom: 9%; z-index: 3; pointer-events: none;
+  background: radial-gradient(ellipse at 8% 100%, var(--snow) 58%, transparent 60%), radial-gradient(ellipse at 92% 100%, var(--snow) 52%, transparent 54%);
+}
+
+.sign {
+  position: relative; z-index: 2; margin: 7% 0 8%; padding: 1% 10% 2%; min-width: 48%; text-align: center; border-radius: 999px;
+  background: linear-gradient(180deg, #ffeab0, #dcaa48 60%, #b07a1c);
+  border: 1.5px solid #6b4a12; color: #3a2408;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .6);
+  font-family: var(--font-display); font-style: italic; font-weight: 800; line-height: 1.12;
+  font-size: 4.6vw;
+}
+@supports (font-size: 1cqw) { .sign { font-size: 19cqw; } }
+.sign b { font-weight: inherit; }
+.sign small { display: block; font-family: var(--font-ui); font-style: normal; font-weight: 600; font-size: .3em; letter-spacing: .22em; text-transform: uppercase; margin-top: -2px; }
+.house .badge { position: absolute; right: -22%; top: -32%; width: auto; min-width: 1.3em; height: 1.3em; aspect-ratio: auto; padding: 0 .2em; font-size: .55em; font-style: normal; }
+.house .badge .ic { width: .8em; height: .8em; }
+.house.lit .sign { box-shadow: 0 2px 4px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .6), 0 0 14px rgba(255, 210, 120, .55); }
+.is-view .house.ready .sign::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .7) 45%, transparent 60%); background-size: 300% 100%; animation: sheen 3s ease-in-out infinite; animation-delay: calc(var(--i) * .15s); }
+.is-view .house.today .sign::after {
+  content: 'today'; position: absolute; left: 50%; top: -58%; transform: translateX(-50%);
+  font-family: var(--font-ui); font-style: normal; font-weight: 700; font-size: .36em; letter-spacing: .14em; text-transform: uppercase;
+  background: var(--accent); color: #fff; padding: 2px 7px; border-radius: 99px; white-space: nowrap; box-shadow: 0 0 12px rgba(255, 90, 122, .7);
+  animation: bob 2s ease-in-out infinite;
+}
+@keyframes bob { 0%, 100% { transform: translate(-50%, 0); } 50% { transform: translate(-50%, -3px); } }
+
+.doorway { position: relative; z-index: 2; width: 60%; aspect-ratio: .56; perspective: 240px; }
+.doorway::before { /* stone frame */
+  content: ''; position: absolute; inset: -8% -12% 0; border-radius: var(--rad); z-index: 0;
+  background: linear-gradient(180deg, #f6f1e8, #d6cdbd); box-shadow: 0 2px 4px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(0, 0, 0, .08);
+}
+.interior {
+  position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: var(--rad);
+  background: radial-gradient(circle at 50% 72%, #fff5cf 0%, #ffc96a 26%, #d0702a 62%, #4e1f0b 100%);
+  box-shadow: inset 0 8px 12px rgba(0, 0, 0, .5);
+  display: grid; place-items: center;
+}
+.interior .glow { position: absolute; inset: 20% 10% 0; border-radius: 50%; background: radial-gradient(circle, rgba(255, 250, 220, .9), transparent 70%); animation: breathe 2.6s ease-in-out infinite; }
+.interior .gift { position: relative; font-size: 9vw; color: #fff; text-shadow: 0 0 10px #fff, 0 0 20px #ffcf6e; opacity: 0; transform: scale(.4); transition: all .6s .3s var(--spring); }
+@supports (font-size: 1cqw) { .interior .gift { font-size: 26cqw; } }
+.house.opened .interior .gift { opacity: 1; transform: scale(1); animation: spinSlow 9s linear infinite; }
+
+.door {
+  position: absolute; inset: 0; z-index: 2; border-radius: var(--rad); transform-origin: left center;
+  background: radial-gradient(circle at 28% 18%, rgba(255, 255, 255, .2), transparent 55%), var(--door);
+  box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .28), inset -4px 0 6px rgba(0, 0, 0, .22);
+  transition: transform .9s var(--spring), filter .4s;
+}
+.door::before, .door::after { content: ''; position: absolute; left: 17%; right: 17%; border-radius: 3px; box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .3), inset 1.5px 1.5px 0 1.5px rgba(255, 255, 255, .1); }
+.door::before { top: 47%; height: 20%; }
+.door::after { top: 72%; height: 20%; }
+.d-ivory .door::before, .d-ivory .door::after { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .18), inset 1.5px 1.5px 0 1.5px rgba(255, 255, 255, .6); }
+.house.opened .door { transform: rotateY(-74deg); }
+.house.opened .door.r { transform: rotateY(74deg); }
+@media (hover: hover) {
+  .house:not(.opened):hover .door:not(.l):not(.r) { transform: rotateY(-16deg); }
+  .house:not(.opened):hover .door.l { transform: rotateY(-12deg); }
+  .house:not(.opened):hover .door.r { transform: rotateY(12deg); }
+}
+.knob { position: absolute; right: 11%; top: 57%; width: 10%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3c0, #d9a441 55%, #7a5414); box-shadow: 0 1px 2px rgba(0, 0, 0, .5); z-index: 2; }
+.door.l .knob { right: 6%; } .door.r .knob { right: auto; left: 6%; }
+
+/* door decorations */
+.deco { position: absolute; z-index: 1; pointer-events: none; }
+.deco.wreath {
+  left: 50%; top: 9%; width: 66%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%;
+  background:
+    radial-gradient(circle at 28% 26%, #ff4a64 0 6%, transparent 7%), radial-gradient(circle at 74% 32%, #ff4a64 0 6%, transparent 7%),
+    radial-gradient(circle at 22% 66%, #ff4a64 0 5%, transparent 6%), radial-gradient(circle at 80% 70%, #ffd36e 0 5%, transparent 6%),
+    radial-gradient(circle, transparent 36%, #174d2c 37%, #2f8a4f 50%, #3fa35f 55%, #174d2c 67%, transparent 68%);
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .4));
+}
+.deco.wreath::after { content: ''; position: absolute; left: 50%; top: 70%; width: 44%; height: 26%; transform: translateX(-50%); background: #d3203f; clip-path: polygon(0 0, 50% 45%, 100% 0, 100% 100%, 50% 55%, 0 100%); }
+.deco.window { left: 20%; right: 20%; top: 9%; height: 30%; border-radius: 50% 50% 2px 2px / 40% 40% 2px 2px;
+  background: linear-gradient(90deg, transparent 47%, rgba(0, 0, 0, .55) 47% 53%, transparent 53%), linear-gradient(transparent 55%, rgba(0, 0, 0, .55) 55% 61%, transparent 61%), #261f36;
+  box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .45); transition: background-color .6s; }
+.house.lit .deco.window { background-color: #ffcf6e; box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .45), 0 0 10px rgba(255, 200, 100, .7); }
+.deco.bow { inset: 0; border-radius: var(--rad); background: linear-gradient(90deg, transparent 43%, #e8c25a 43% 57%, transparent 57%), linear-gradient(transparent 35%, #e8c25a 35% 42%, transparent 42%); }
+.deco.bow::after { content: ''; position: absolute; left: 50%; top: 28%; width: 58%; height: 20%; transform: translateX(-50%); background: #f2d06b; clip-path: polygon(0 0, 50% 45%, 100% 0, 100% 100%, 50% 55%, 0 100%); filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .4)); }
+.deco.star { left: 0; right: 0; top: 8%; text-align: center; line-height: 1; color: #ffd36e; text-shadow: 0 0 8px rgba(255, 211, 110, .9); font-size: 7vw; }
+.deco.star::before { content: '★'; }
+@supports (font-size: 1cqw) { .deco.star { font-size: 26cqw; } }
+.deco.swag { left: 4%; right: 4%; top: 6%; height: 16%; border-bottom: 4px solid #2f8a4f; border-radius: 0 0 50% 50%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)); }
+.deco.swag::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 8px; background: radial-gradient(circle, #ff4a64 0 2px, transparent 2.5px) 0 0 / 25% 8px repeat-x; }
+
+.padlock { display: none; position: absolute; z-index: 3; right: 2%; top: 60%; width: 30%; transform-origin: 50% 0; }
+.padlock svg { display: block; width: 100%; fill: #d8b04e; stroke: #6b4a12; stroke-width: 1.4; }
+.padlock svg path { stroke: #b9bfcc; stroke-width: 2.6; }
+.is-view .house.locked .padlock { display: block; }
+.door.r .padlock { display: none !important; }
+.is-view .house.locked .door { filter: saturate(.65) brightness(.82); }
+.is-view .house.locked .doorway::after { content: ''; position: absolute; inset: 0; z-index: 3; border-radius: var(--rad); pointer-events: none; background: linear-gradient(170deg, rgba(225, 238, 255, .38), transparent 45%), radial-gradient(circle at 50% 110%, rgba(255, 255, 255, .45), transparent 50%); }
+.is-view .house.ready .door { animation: doorGlow 2.2s ease-in-out infinite; }
+@keyframes doorGlow {
+  0%, 100% { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .28), inset -4px 0 6px rgba(0, 0, 0, .22), 0 0 6px 1px rgba(255, 200, 110, .45); }
+  50% { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .28), inset -4px 0 6px rgba(0, 0, 0, .22), 0 0 16px 5px rgba(255, 200, 110, .85); }
+}
+.house.shake .door { animation: rattle .5s ease both !important; }
+.house.shake .padlock { animation: padSwing .9s ease both; }
+@keyframes rattle { 0%, 100% { transform: none; } 20% { transform: translateX(-2px) rotateY(-4deg); } 40% { transform: translateX(2px); } 60% { transform: translateX(-1.5px) rotateY(-3deg); } 80% { transform: translateX(1px); } }
+@keyframes padSwing { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(22deg); } 45% { transform: rotate(-16deg); } 70% { transform: rotate(8deg); } }
+
+.lamp { position: absolute; z-index: 3; right: -32%; top: 30%; width: 14%; aspect-ratio: .62; border-radius: 3px 3px 2px 2px; background: #23252e; box-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+.lamp.l { right: auto; left: -32%; }
+.doorway.double .lamp { right: -22%; width: 9%; } .doorway.double .lamp.l { right: auto; left: -22%; }
+.lamp::before { content: ''; position: absolute; left: 30%; right: 30%; top: -18%; height: 20%; background: #23252e; border-radius: 2px 2px 0 0; }
+.lamp i { position: absolute; inset: 14% 18% 12%; border-radius: 2px; background: #3a3f50; transition: background .6s, box-shadow .6s; }
+.house.lit .lamp i { background: #ffd27a; box-shadow: 0 0 10px 4px rgba(255, 190, 90, .55); animation: flicker 3.5s ease-in-out infinite; }
+
+.steps { position: relative; z-index: 2; width: 76%; height: 0; padding-bottom: 5%; background: linear-gradient(180deg, #e2dccf, #aaa294); border-radius: 2px 2px 0 0; }
+.steps::after { content: ''; position: absolute; left: -9%; right: -9%; top: 100%; height: 0; padding-bottom: 6%; background: linear-gradient(180deg, #d6cfc1, #9d9586); border-radius: 2px 2px 0 0; }
+
+/* Christmas Day: the grand building */
+.plaza { display: flex; align-items: flex-end; justify-content: center; gap: 1%; margin-top: 4px; }
+.house.grand { width: min(64%, 380px); --wall: #8c1d2f; --door: #1f6b4a; --roof: #2c3447; }
+.house.grand .wall { margin-top: -16%; padding-top: 4%; background: linear-gradient(90deg, rgba(0, 0, 0, .18), transparent 14%, transparent 86%, rgba(0, 0, 0, .22)), repeating-linear-gradient(180deg, transparent 0 9px, rgba(0, 0, 0, .08) 9px 10px), var(--wall); }
+.house.grand .sign { font-size: 10cqw; min-width: 40%; margin: 5% 0 6%; }
+.doorway.double { width: 58%; aspect-ratio: .86; --rad: 50% 50% 3px 3px / 20% 20% 3px 3px; perspective: 420px; }
+.door.l { inset: 0 50% 0 0; border-radius: 100% 0 3px 3px / 20% 0 3px 3px; transform-origin: left center; }
+.door.r { inset: 0 0 0 50%; border-radius: 0 100% 3px 3px / 0 20% 3px 3px; transform-origin: right center; }
+.door.l, .door.r { background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, .18), transparent 55%), linear-gradient(90deg, transparent 0 0), var(--door); }
+.door.l::before, .door.l::after, .door.r::before, .door.r::after { left: 18%; right: 18%; }
+.big-wreath {
+  position: absolute; z-index: 4; left: 50%; top: 12%; width: 40%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; pointer-events: none;
+  background:
+    radial-gradient(circle at 30% 24%, #ff4a64 0 5%, transparent 6%), radial-gradient(circle at 72% 30%, #ffd36e 0 5%, transparent 6%), radial-gradient(circle at 24% 68%, #ffd36e 0 4%, transparent 5%), radial-gradient(circle at 78% 70%, #ff4a64 0 5%, transparent 6%),
+    radial-gradient(circle, transparent 36%, #174d2c 37%, #2f8a4f 50%, #3fa35f 55%, #174d2c 67%, transparent 68%);
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .45));
+  transition: opacity .3s, transform .4s;
+}
+.big-wreath::after { content: ''; position: absolute; left: 50%; top: 68%; width: 46%; height: 26%; transform: translateX(-50%); background: #d3203f; clip-path: polygon(0 0, 50% 45%, 100% 0, 100% 100%, 50% 55%, 0 100%); }
+.house.opened .big-wreath, .house.opening-now .big-wreath { opacity: 0; transform: translateX(-50%) scale(.3); }
+.grand-star { position: absolute; z-index: 3; left: 50%; top: -9%; transform: translateX(-50%); color: #ffd36e; font-size: 16cqw; line-height: 1; text-shadow: 0 0 12px rgba(255, 211, 110, .9), 0 0 30px rgba(255, 190, 80, .6); animation: starPulse 3s ease-in-out infinite; }
+.pine {
+  width: 16%; max-width: 92px; aspect-ratio: .62; position: relative; margin-bottom: 2px;
+  background:
+    radial-gradient(circle at 35% 42%, #ffd36e 0 2.5%, transparent 3%), radial-gradient(circle at 62% 60%, #ff6b8b 0 2.5%, transparent 3%), radial-gradient(circle at 42% 76%, #7de3ff 0 2.5%, transparent 3%), radial-gradient(circle at 66% 30%, #b6ff9e 0 2.5%, transparent 3%),
+    linear-gradient(180deg, var(--snow) 0 6%, transparent 6%) 0 0 / 100% 33% repeat-y,
+    linear-gradient(90deg, var(--tree-a), var(--tree-c));
+  clip-path: polygon(50% 0, 70% 30%, 62% 30%, 84% 62%, 74% 62%, 100% 92%, 56% 92%, 56% 100%, 44% 100%, 44% 92%, 0 92%, 26% 62%, 16% 62%, 38% 30%, 30% 30%);
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .35));
+}
+.pine.right { transform: scaleX(-1); }
+.portal {
+  position: fixed; z-index: 70; pointer-events: none; transform-origin: center;
+  border-radius: 45% 45% 6px 6px / 28% 28% 6px 6px;
+  background: radial-gradient(circle at 50% 62%, #fffdf3 0%, #ffe6a8 28%, #ffbd62 58%, #e07a2e 84%, #a8461b 100%);
+  box-shadow: 0 0 60px 30px rgba(255, 200, 120, .55);
+}
+.house.opening-now { z-index: 5; }
+
+/* settings: layout picker */
+.stack.tight { margin-top: 4px; gap: 8px; }
+.pill-radio { flex: 1; position: relative; cursor: pointer; }
+.pill-radio input { position: absolute; opacity: 0; pointer-events: none; }
+.pill-radio span { display: block; text-align: center; padding: 10px 6px; border-radius: 14px; border: 1px solid var(--line); background: var(--field); font-size: 14px; transition: all .25s; }
+.pill-radio input:checked + span { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; border-color: transparent; }
+.pill-radio input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
+.house.grand .roof { aspect-ratio: 100 / 34; height: auto; }
+.house.grand .wall { margin-top: -9.5%; }
+.house.grand .grand-star { top: -7%; }
+.house.grand .rsnow { vector-effect: non-scaling-stroke; stroke-width: 9; }
+.is-view .house.today .sign::after { top: 86%; z-index: 4; }

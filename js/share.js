@@ -91,8 +91,8 @@ function publicCopy(cal) {
     }).map((it) => { const c = { ...it }; delete c.mediaId; delete c.redeemed; return c; });
     if (items.length) days[d] = { items };
   }
-  const { id, title, to, from, year, lock, order } = cal;
-  return { data: { id, title, to, from, year, lock, order, days }, dropped };
+  const { id, title, to, from, year, lock, order, layout } = cal;
+  return { data: { id, title, to, from, year, lock, order, layout, days }, dropped };
 }
 
 export function countMedia(cal) {

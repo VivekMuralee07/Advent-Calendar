@@ -5,6 +5,7 @@ import * as share from './share.js';
 import { openRecorder, canRecord } from './recorder.js';
 import { icon } from './icons.js';
 import { treeSVG, STAR_SVG, SLOTS, PRESENT, seededShuffle } from './tree.js';
+import { villageHTML, villageCols } from './village.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (s, r = document) => r.querySelector(s);
@@ -134,6 +135,7 @@ function normalise(cal) {
   cal.year = cal.year || defaultYear();
   cal.lock = cal.lock !== false;
   cal.order = cal.order || 'shuffled';
+  cal.layout = cal.layout === 'tree' ? 'tree' : 'doors';
   return cal;
 }
 async function save() {
@@ -206,14 +208,13 @@ function renderMain() {
     </header>
 
     <main class="stage">
+      ${c.layout === 'tree' ? `
       <div class="tree-wrap" id="tree">
         <div class="tree-star"><div class="rays"></div>${STAR_SVG}</div>
         ${treeCache}
         <div class="ornaments">${ornamentsHTML()}</div>
-      </div>
-      <p class="hint">${view
-        ? (mine ? 'Preview: this is what they will see. Tap an ornament to open it.' : 'Tap an ornament to open it. A new one unlocks each day.')
-        : 'Tap any ornament to fill it with something special.'}</p>
+      </div>` : `<div class="village">${villageInner()}</div>`}
+      <p class="hint">${hintText()}</p>
     </main>
 
     <nav class="dock glass" aria-label="Controls">
@@ -229,11 +230,44 @@ function renderMain() {
       <button class="dock-btn" data-a="settings" aria-label="Settings">${icon('sliders')}<span>settings</span></button>
     </nav>`;
 
+  setTimeout(() => { const v = $('#app .village'); if (v) v.classList.add('no-intro'); }, 3200);
   if (state.firstRender && !reduceMotion) {
     document.body.classList.add('intro');
     setTimeout(() => document.body.classList.remove('intro'), 2600);
   }
   state.firstRender = false;
+}
+
+const thing = () => (state.cal.layout === 'tree' ? 'ornament' : 'door');
+function hintText() {
+  const view = state.mode === 'view';
+  if (!view) return `Tap any ${thing()} to fill it with something special.`;
+  return state.cal.role === 'mine' ? `Preview: this is what they will see. Tap a ${thing()} to open it.` : `Tap a ${thing()} to open it. A new one unlocks each day.`;
+}
+
+// shared per-day state for both layouts
+function dayInfo(day) {
+  const view = state.mode === 'view';
+  const n = itemsOf(day).length;
+  const cls = [];
+  let badge = '';
+  let label = `December ${day}`;
+  if (view) {
+    if (isOpened(day)) { cls.push('opened', 'lit'); badge = icon('check'); label += ', opened'; }
+    else if (!isUnlocked(day)) { cls.push('locked'); badge = icon('lock'); label += ', locked'; }
+    else { cls.push('ready', 'lit'); label += ', ready to open'; }
+    if (isToday(day)) cls.push('today', 'lit');
+  } else {
+    cls.push(n ? 'filled' : 'empty');
+    if (n) { cls.push('lit'); badge = `<b>${n}</b>`; }
+    label += n ? `, ${plural(n, 'surprise')}` : ', empty';
+  }
+  return { cls, badge, label };
+}
+let villageColsNow = 0;
+function villageInner() {
+  villageColsNow = villageCols();
+  return villageHTML(state.cal, dayInfo, villageColsNow);
 }
 
 function ornamentsHTML() {
@@ -292,9 +326,9 @@ function ornamentsHTML() {
   return html;
 }
 function refreshOrnaments() {
-  const o = $('.ornaments');
-  if (!o) return renderMain();
-  o.innerHTML = ornamentsHTML();
+  const o = $('#app .ornaments') || $('#app .village');
+  if (!o || o.classList.contains('village') !== (state.cal.layout !== 'tree')) return renderMain();
+  o.innerHTML = o.classList.contains('village') ? villageInner() : ornamentsHTML();
   o.classList.add('no-intro');
   const c = state.cal;
   const view = state.mode === 'view';
@@ -314,6 +348,13 @@ async function onDayTap(day, el) {
     vibrate(8);
     el.classList.add('boop');
     setTimeout(() => el.classList.remove('boop'), 500);
+    if (el.classList.contains('house') && !reduceMotion) {
+      el.querySelectorAll('.door').forEach((d) => {
+        const s = d.classList.contains('r') ? -1 : 1;
+        d.animate([{ transform: 'rotateY(0)' }, { transform: `rotateY(${-38 * s}deg)` }, { transform: 'rotateY(0)' }], { duration: 650, easing: 'cubic-bezier(.3,.7,.3,1)' });
+      });
+      await wait(260);
+    }
     openEditor(day);
     return;
   }
@@ -336,7 +377,55 @@ async function onDayTap(day, el) {
 }
 
 // ---------------------------------------------------------------- opening animation
+async function playDoorOpening(day, el) {
+  const leaves = [...el.querySelectorAll('.door')];
+  const doorway = el.querySelector('.doorway');
+  const r = doorway.getBoundingClientRect();
+  const W = window.innerWidth, H = window.innerHeight;
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const dir = (l) => (l.classList.contains('r') ? -1 : 1);
+  if (reduceMotion) {
+    await markOpened(day); refreshOrnaments();
+    return openReveal(day);
+  }
+  el.classList.add('opening-now');
+  // knob rattle
+  sound.jingle();
+  vibrate(10);
+  await Promise.all(leaves.map((l) => l.animate([
+    { transform: 'rotateY(0)' }, { transform: `rotateY(${-7 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
+    { transform: `rotateY(${-11 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
+  ], { duration: 520, easing: 'ease-in-out' }).finished));
+  // swing open, light pours out
+  sound.open();
+  vibrate([15, 30, 40]);
+  const swings = leaves.map((l) => l.animate([{ transform: 'rotateY(0)' }, { transform: `rotateY(${-108 * dir(l)}deg)` }],
+    { duration: 950, easing: 'cubic-bezier(.2,.75,.25,1)', fill: 'forwards' }));
+  fx.burst(cx, cy, { confetti: 80, sparks: 45 });
+  const portal = document.createElement('div');
+  portal.className = 'portal';
+  Object.assign(portal.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  overlays.appendChild(portal);
+  await markOpened(day);
+  await wait(420);
+  const scale = (Math.max(W / r.width, H / r.height) * 2.6).toFixed(2);
+  sound.whoosh();
+  await portal.animate([
+    { transform: 'translate(0,0) scale(1)', opacity: 0.2 },
+    { transform: 'translate(0,0) scale(1.15)', opacity: 1, offset: 0.2 },
+    { transform: `translate(${W / 2 - cx}px, ${H / 2 - cy}px) scale(${scale})`, opacity: 1 },
+  ], { duration: 850, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' }).finished;
+  const revealDone = openReveal(day, true);
+  portal.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, easing: 'ease-out', fill: 'forwards' }).finished.then(() => portal.remove());
+  await wait(200);
+  swings.forEach((a) => a.cancel());
+  el.classList.remove('opening-now');
+  refreshOrnaments();
+  return revealDone;
+}
+
 async function playOpening(day, el) {
+  if (el.classList.contains('house')) return playDoorOpening(day, el);
   const isPresent = day === 25;
   const src = isPresent ? el.querySelector('.box') : el.querySelector('.ball');
   const r = src.getBoundingClientRect();
@@ -819,7 +908,12 @@ function openSettings() {
         <div class="two">${field('to', 'for', c.to, { placeholder: 'their name' })}${field('from', 'from', c.from, { placeholder: 'your name' })}</div>
         <label class="field"><span>year</span><select name="year">${[y - 1, y, y + 1].map((v) => `<option ${v === c.year ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label class="toggle"><input type="checkbox" name="lock" ${c.lock ? 'checked' : ''}/><i></i><span><b>Unlock one day at a time</b><small>Each ornament opens on its date in December. Turn off to let them open everything now.</small></span></label>
-        <label class="toggle"><input type="checkbox" name="shuffle" ${c.order === 'shuffled' ? 'checked' : ''}/><i></i><span><b>Shuffle ornaments</b><small>Hide the days around the tree like a treasure hunt.</small></span></label>
+        <div class="stack tight"><p class="label">design</p>
+          <div class="pills">
+            <label class="pill-radio"><input type="radio" name="layout" value="doors" ${c.layout !== 'tree' ? 'checked' : ''}/><span>🚪 snowy doors</span></label>
+            <label class="pill-radio"><input type="radio" name="layout" value="tree" ${c.layout === 'tree' ? 'checked' : ''}/><span>🎄 ornament tree</span></label>
+          </div></div>
+        <label class="toggle"><input type="checkbox" name="shuffle" ${c.order === 'shuffled' ? 'checked' : ''}/><i></i><span><b>Shuffle the days</b><small>Mix up the numbers like a treasure hunt.</small></span></label>
         <button class="btn primary" type="submit">${icon('check')} save changes</button>
       </form>` : `
       <div class="info-card"><b>${esc(c.title)}</b><p>${c.from ? `A calendar from ${esc(c.from)}. ` : ''}You opened ${c.opened.length} of 25.</p></div>`}
@@ -891,7 +985,7 @@ function showWelcome() {
     <div class="wl-inner">
       <div class="wl-orns"><span class="w-orn b-ruby"><span class="ball"></span></span><span class="w-orn b-gold"><span class="ball"></span></span><span class="w-orn b-frost"><span class="ball"></span></span></div>
       <h1 class="wl-title">${[...word].map((ch, i) => `<span style="--c:${i}">${ch}</span>`).join('')}</h1>
-      <p class="wl-sub">twenty-five little surprises,<br/>one magical tree</p>
+      <p class="wl-sub">twenty-five little doors,<br/>one magical december</p>
       <form class="wl-form glass" data-welcome>
         <div class="two">${field('to', 'who is it for?', '', { placeholder: 'their name', required: true, extra: 'autocomplete="off"' })}${field('from', 'from', '', { placeholder: 'your name', extra: 'autocomplete="off"' })}</div>
         ${field('title', 'give it a name', '', { placeholder: 'Our December' })}
@@ -1003,7 +1097,7 @@ async function createDemo() {
 
 // ---------------------------------------------------------------- events
 document.addEventListener('click', async (e) => {
-  const day = e.target.closest('.bauble, .present');
+  const day = e.target.closest('.bauble, .present, .house');
   if (day && !e.target.closest('.layer')) { onDayTap(+day.dataset.day, day); return; }
   const b = e.target.closest('[data-a]');
   if (!b) return;
@@ -1039,7 +1133,7 @@ document.addEventListener('click', async (e) => {
       document.body.classList.toggle('is-edit', v !== 'view');
       refreshOrnaments();
       const hint = $('.hint');
-      if (hint) hint.textContent = v === 'view' ? 'Preview: this is what they will see. Tap an ornament to open it.' : 'Tap any ornament to fill it with something special.';
+      if (hint) hint.textContent = hintText();
       const ring = $('.ring small'); if (ring) ring.textContent = v === 'view' ? 'opened' : 'filled';
       toast(v === 'view' ? 'Preview mode: you’re seeing it as they will' : 'Create mode: tap ornaments to fill them', v === 'view' ? 'eye' : 'edit', 2200);
       break;
@@ -1064,7 +1158,9 @@ document.addEventListener('click', async (e) => {
       const d = state.editorDay;
       closeLayer('.sheet-wrap');
       await wait(250);
-      const el = $(`.ornaments [data-day="${d}"]`);
+      const el = $(`#app [data-day="${d}"]`);
+      if (el) el.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+      if (el) await wait(450);
       if (el) playOpening(d, el); else openReveal(d);
       break;
     }
@@ -1246,12 +1342,12 @@ document.addEventListener('submit', async (e) => {
     closeLayer('.welcome');
     state.firstRender = true;
     renderMain();
-    setTimeout(() => toast('Tap any ornament to start filling it ✦', 'sparkle', 3500), 1200);
+    setTimeout(() => toast(`Tap any ${thing()} to start filling it ✦`, 'sparkle', 3500), 1200);
     return;
   }
   if (form.matches('[data-settings]')) {
     const d = Object.fromEntries(new FormData(form).entries());
-    Object.assign(state.cal, { title: d.title.trim() || 'Our December', to: d.to.trim(), from: d.from.trim(), year: +d.year, lock: !!d.lock, order: d.shuffle ? 'shuffled' : 'ordered' });
+    Object.assign(state.cal, { title: d.title.trim() || 'Our December', to: d.to.trim(), from: d.from.trim(), year: +d.year, lock: !!d.lock, order: d.shuffle ? 'shuffled' : 'ordered', layout: d.layout === 'tree' ? 'tree' : 'doors' });
     await save();
     closeLayer('.sheet-wrap');
     renderMain();
@@ -1309,6 +1405,11 @@ async function boot() {
       toast(err.message || 'That link seems to be broken', 'x', 4500);
     }
   }
+  let rz;
+  window.addEventListener('resize', () => {
+    clearTimeout(rz);
+    rz = setTimeout(() => { if (state.cal && state.cal.layout !== 'tree' && $('#app .village') && villageCols() !== villageColsNow) refreshOrnaments(); }, 200);
+  });
   if (/[#&]c=/.test(location.hash)) {
     try {
       const cal = await share.readLink(location.hash);

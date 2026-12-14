@@ -1,9 +1,10 @@
 # Advent Calendar ✦
 
-A magical, installable advent calendar web app for someone you love. You decorate a glowing
-Christmas tree with **24 ornaments plus a present for Christmas Day**, fill each one with
-surprises, and send it to them. They open one ornament a day, with a burst of confetti,
-sparkles and music-box chimes.
+A magical, installable advent calendar web app for someone you love. Each day is a **front door
+on a tiny snowy townhouse**, with lantern-lit streets, fairy lights and chimney smoke, plus a grand
+double-doored building for Christmas Day. You fill each door with surprises and send it to them.
+They open one door a day: it rattles, swings open in 3D and warm light pours out into the reveal.
+(Prefer a Christmas tree with 24 ornaments? Switch the design in settings.)
 
 Works in **Safari on iPhone** and **Chrome on Android** (and on desktop). Add it to your home
 screen and it runs like a native app, offline too.
@@ -27,7 +28,9 @@ Several surprises can go into the same day, and you can reorder them.
 
 - Three animated scenes: **midnight** (moon + shooting stars), **aurora** (northern lights), **rosy dawn**
 - Canvas snowfall with depth, twinkling tree lights, swinging ornaments, a glowing star
-- Opening animation: the ornament flies to the centre, wobbles, cracks in half and bursts into confetti; the present's lid pops off
+- Door opening animation: the knob rattles, the door swings open in 3D, confetti bursts and light floods the screen; opened doors stay ajar and glowing
+- Locked doors carry a padlock and frost; ready doors glow at the edges; today's door gets a ribbon
+- Alternative "ornament tree" design: baubles crack open in half
 - Days unlock on their date (optional), with a frosty "not yet!" shake for locked days
 - Create mode and **preview as them** mode
 - Synthesised music-box soundtrack and effects (no audio files), with haptics on Android
@@ -87,6 +90,7 @@ and camera/microphone permissions.
 index.html            app shell + sky/landscape SVG
 css/styles.css        all styling and animations
 js/app.js             UI: tree, editor, reveal, sharing, settings
+js/village.js         door design: snowy townhouses, one door per day
 js/tree.js            procedural SVG tree + ornament layout
 js/scene.js           stars, snowfall, confetti/sparkle particles
 js/audio.js           WebAudio music box + sound effects
