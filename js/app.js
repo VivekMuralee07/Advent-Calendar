@@ -1,0 +1,1294 @@
+import { db, media, uid, compressImage } from './db.js';
+import * as fx from './scene.js';
+import { sound } from './audio.js';
+import * as share from './share.js';
+import { openRecorder, canRecord } from './recorder.js';
+import { icon } from './icons.js';
+import { treeSVG, STAR_SVG, SLOTS, PRESENT, seededShuffle } from './tree.js';
+
+// ---------------------------------------------------------------- helpers
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const vibrate = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
+const app = $('#app');
+const overlays = $('#overlays');
+
+const TYPES = {
+  note: { label: 'note', icon: 'note' },
+  photo: { label: 'photo', icon: 'photo' },
+  video: { label: 'video note', icon: 'video' },
+  voice: { label: 'voice note', icon: 'voice' },
+  song: { label: 'song', icon: 'song' },
+  giftcard: { label: 'gift card', icon: 'giftcard' },
+  link: { label: 'link', icon: 'link' },
+  coupon: { label: 'coupon', icon: 'coupon' },
+};
+const COLORS = ['ruby', 'gold', 'frost', 'emerald', 'plum', 'rose'];
+const PATTERNS = ['plain', 'stripe', 'dots', 'flake'];
+const SCENES = [
+  { id: 'midnight', label: 'midnight', icon: 'moon' },
+  { id: 'aurora', label: 'aurora', icon: 'sparkle' },
+  { id: 'dawn', label: 'rosy dawn', icon: 'heart' },
+];
+const NOTE_PROMPTS = [
+  'The moment I knew you were my person was…',
+  'A memory of us I replay when I miss you…',
+  'Three tiny things you do that I adore…',
+  'Our next adventure should be…',
+  'You make ordinary days feel like…',
+  'If I could give you one thing this year…',
+];
+
+const state = {
+  cal: null,
+  mode: 'edit', // edit | view
+  previewOpened: new Set(),
+  peek: new Set(),
+  editorDay: null,
+  form: null,
+  firstRender: true,
+};
+
+function safeUrl(u) {
+  if (!u) return '';
+  let s = String(u).trim();
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
+  try {
+    const url = new URL(s);
+    return /^https?:$/.test(url.protocol) ? url.href : '';
+  } catch { return ''; }
+}
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+function songEmbed(u) {
+  const url = safeUrl(u);
+  if (!url) return null;
+  const x = new URL(url);
+  const h = x.hostname.replace(/^www\./, '');
+  let m;
+  if (h === 'open.spotify.com' && (m = x.pathname.match(/(?:\/intl-[a-z-]+)?\/(track|album|playlist|episode|show)\/([A-Za-z0-9]+)/)))
+    return { src: `https://open.spotify.com/embed/${m[1]}/${m[2]}?theme=0`, h: m[1] === 'track' ? 152 : 352, kind: 'spotify' };
+  if (h === 'youtu.be') return { src: `https://www.youtube-nocookie.com/embed/${x.pathname.slice(1)}`, h: 'video', kind: 'youtube' };
+  if (/(^|\.)youtube\.com$/.test(h)) {
+    const id = x.searchParams.get('v') || (x.pathname.match(/\/(?:shorts|embed|live)\/([\w-]+)/) || [])[1];
+    if (id) return { src: `https://www.youtube-nocookie.com/embed/${id}`, h: 'video', kind: 'youtube' };
+  }
+  if (h === 'music.apple.com') return { src: url.replace('music.apple.com', 'embed.music.apple.com'), h: x.searchParams.get('i') ? 175 : 450, kind: 'apple' };
+  if (h === 'soundcloud.com') return { src: `https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}&color=%23ff5577&visual=true`, h: 300, kind: 'soundcloud' };
+  return null;
+}
+
+// ---------------------------------------------------------------- dates
+function defaultYear() {
+  const n = new Date();
+  return n.getMonth() === 11 && n.getDate() > 25 ? n.getFullYear() + 1 : n.getFullYear();
+}
+const todayMid = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+function isUnlocked(day) {
+  const c = state.cal;
+  if (!c.lock) return true;
+  return new Date() >= new Date(c.year, 11, day);
+}
+function isToday(day) {
+  const n = new Date();
+  return n.getFullYear() === state.cal.year && n.getMonth() === 11 && n.getDate() === day;
+}
+function daysUntil(day) {
+  return Math.round((new Date(state.cal.year, 11, day) - todayMid()) / 864e5);
+}
+const weekday = (d) => new Date(state.cal.year, 11, d).toLocaleDateString(undefined, { weekday: 'long' });
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+function countdownText() {
+  const y = state.cal.year;
+  const t = todayMid();
+  const first = new Date(y, 11, 1), xmas = new Date(y, 11, 25);
+  if (t < first) return `${plural(Math.round((first - t) / 864e5), 'day')} until the first window`;
+  const d = Math.round((xmas - t) / 864e5);
+  if (d > 1) return `${plural(d, 'sleep')} until Christmas`;
+  if (d === 1) return 'Christmas Eve · one more sleep';
+  if (d === 0) return 'Merry Christmas!';
+  return 'Hope your Christmas was magical';
+}
+
+// ---------------------------------------------------------------- data
+function newCalendar({ title, to, from } = {}) {
+  const days = {};
+  for (let d = 1; d <= 25; d++) days[d] = { items: [] };
+  return { id: uid(), role: 'mine', title: title || 'Our December', to: to || '', from: from || '', year: defaultYear(), lock: true, order: 'shuffled', days, created: Date.now(), opened: [] };
+}
+function normalise(cal) {
+  cal.days = cal.days || {};
+  for (let d = 1; d <= 25; d++) { cal.days[d] = cal.days[d] || { items: [] }; cal.days[d].items = cal.days[d].items || []; }
+  cal.opened = cal.opened || [];
+  cal.year = cal.year || defaultYear();
+  cal.lock = cal.lock !== false;
+  cal.order = cal.order || 'shuffled';
+  return cal;
+}
+async function save() {
+  state.cal.updated = Date.now();
+  await db.put('calendars', state.cal);
+}
+async function setActive(cal) {
+  state.cal = normalise(cal);
+  localStorage.setItem('advent.active', cal.id);
+  state.mode = cal.role === 'mine' ? (localStorage.getItem('advent.mode.' + cal.id) || 'edit') : 'view';
+  state.previewOpened = new Set();
+  state.peek = new Set();
+}
+const isOpened = (d) => (state.cal.role === 'mine' ? state.previewOpened.has(d) : state.cal.opened.includes(d));
+async function markOpened(d) {
+  if (state.cal.role === 'mine') { state.previewOpened.add(d); return; }
+  if (!state.cal.opened.includes(d)) { state.cal.opened.push(d); await save(); }
+}
+const itemsOf = (d) => state.cal.days[d].items;
+const filledCount = () => Object.keys(state.cal.days).filter((d) => itemsOf(d).length).length;
+
+// ---------------------------------------------------------------- toasts
+function toast(msg, ic = 'sparkle', ms = 2800) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `${icon(ic)}<span>${msg}</span>`;
+  $('#toasts').appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 400); }, ms);
+}
+
+// ---------------------------------------------------------------- scene
+function setScene(id) {
+  const run = () => {
+    document.body.dataset.scene = id;
+    localStorage.setItem('advent.scene', id);
+    const meta = $('meta[name="theme-color"]');
+    meta.content = { midnight: '#0a1030', aurora: '#03161b', dawn: '#f6c9cf' }[id];
+  };
+  if (document.startViewTransition && !reduceMotion) document.startViewTransition(run);
+  else run();
+}
+
+// ---------------------------------------------------------------- main view
+let treeCache = '';
+function renderMain() {
+  const c = state.cal;
+  const view = state.mode === 'view';
+  const mine = c.role === 'mine';
+  document.body.classList.toggle('is-view', view);
+  document.body.classList.toggle('is-edit', !view);
+  const names = [c.to && `for ${esc(c.to)}`, c.from && `from ${esc(c.from)}`].filter(Boolean).join(' <i>✦</i> ');
+  const done = view ? Object.keys(c.days).filter((d) => isOpened(+d)).length : filledCount();
+  const pct = done / 25;
+  if (!treeCache) treeCache = treeSVG();
+  const scene = SCENES.find((s) => s.id === document.body.dataset.scene) || SCENES[0];
+
+  app.innerHTML = `
+    <header class="top">
+      <button class="icon-btn glass" data-a="library" aria-label="Your calendars">${icon('layers')}</button>
+      <div class="titles">
+        ${names ? `<p class="eyebrow">${names}</p>` : ''}
+        <h1 class="title ${c.title.length > 16 ? 'long' : ''}">${esc(c.title)}</h1>
+        <p class="countdown">${icon('sparkle')}${countdownText()}</p>
+      </div>
+      <div class="ring" style="--p:${pct}" title="${done} of 25 ${view ? 'opened' : 'filled'}">
+        <svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" class="track"/><circle cx="22" cy="22" r="19" class="bar" pathLength="1"/></svg>
+        <span><b>${done}</b><small>${view ? 'opened' : 'filled'}</small></span>
+      </div>
+    </header>
+
+    <main class="stage">
+      <div class="tree-wrap" id="tree">
+        <div class="tree-star"><div class="rays"></div>${STAR_SVG}</div>
+        ${treeCache}
+        <div class="ornaments">${ornamentsHTML()}</div>
+      </div>
+      <p class="hint">${view
+        ? (mine ? 'Preview: this is what they will see. Tap an ornament to open it.' : 'Tap an ornament to open it. A new one unlocks each day.')
+        : 'Tap any ornament to fill it with something special.'}</p>
+    </main>
+
+    <nav class="dock glass" aria-label="Controls">
+      <button class="dock-btn ${sound.on ? 'on' : ''}" data-a="sound" aria-label="Toggle music">${icon(sound.on ? 'sound' : 'mute')}<span>${sound.on ? 'music on' : 'music off'}</span></button>
+      <button class="dock-btn" data-a="scene" aria-label="Change scene">${icon(scene.icon)}<span>${scene.label}</span></button>
+      ${mine ? `
+        <div class="seg" role="group" aria-label="Mode">
+          <button class="${!view ? 'active' : ''}" data-a="mode" data-v="edit">${icon('edit')}<span>create</span></button>
+          <button class="${view ? 'active' : ''}" data-a="mode" data-v="view">${icon('eye')}<span>preview</span></button>
+          <i class="seg-pill"></i>
+        </div>
+        <button class="dock-btn accent" data-a="share" aria-label="Share">${icon('share')}<span>send</span></button>` : ''}
+      <button class="dock-btn" data-a="settings" aria-label="Settings">${icon('sliders')}<span>settings</span></button>
+    </nav>`;
+
+  if (state.firstRender && !reduceMotion) {
+    document.body.classList.add('intro');
+    setTimeout(() => document.body.classList.remove('intro'), 2600);
+  }
+  state.firstRender = false;
+}
+
+function ornamentsHTML() {
+  const c = state.cal;
+  const view = state.mode === 'view';
+  const days = Array.from({ length: 24 }, (_, i) => i + 1);
+  const order = c.order === 'shuffled' ? seededShuffle(days, c.id) : days;
+  let html = '';
+  order.forEach((day, i) => {
+    const s = SLOTS[i];
+    const color = COLORS[(day * 7 + 3) % COLORS.length];
+    const pattern = PATTERNS[(day * 5 + 1) % PATTERNS.length];
+    const n = itemsOf(day).length;
+    const cls = [`b-${color}`, `p-${pattern}`];
+    let badge = '';
+    let label = `December ${day}`;
+    if (view) {
+      const unlocked = isUnlocked(day);
+      if (isOpened(day)) { cls.push('opened'); badge = icon('check'); label += ', opened'; }
+      else if (!unlocked) { cls.push('locked'); badge = icon('lock'); label += ', locked'; }
+      else { cls.push('ready'); label += ', ready to open'; }
+      if (isToday(day)) cls.push('today');
+    } else {
+      cls.push(n ? 'filled' : 'empty');
+      if (n) badge = `<b>${n}</b>`;
+      label += n ? `, ${plural(n, 'surprise')}` : ', empty';
+    }
+    html += `
+      <button class="bauble ${cls.join(' ')}" data-day="${day}" style="left:${s.x}%;top:${s.y}%;--i:${i};--row:${s.row};--sw:${(3.2 + ((day * 13) % 10) / 6).toFixed(2)}s" aria-label="${label}">
+        <span class="string"></span>
+        <span class="orn"><span class="cap"></span><span class="ball"><span class="num">${day}</span></span></span>
+        ${badge ? `<span class="badge">${badge}</span>` : ''}
+      </button>`;
+  });
+  // Day 25: the present
+  {
+    const day = 25;
+    const cls = [];
+    let badge = '';
+    if (view) {
+      if (isOpened(day)) { cls.push('opened'); badge = icon('check'); }
+      else if (!isUnlocked(day)) { cls.push('locked'); badge = icon('lock'); }
+      else cls.push('ready');
+      if (isToday(day)) cls.push('today');
+    } else {
+      const n = itemsOf(day).length;
+      cls.push(n ? 'filled' : 'empty');
+      if (n) badge = `<b>${n}</b>`;
+    }
+    html += `
+      <button class="present ${cls.join(' ')}" data-day="25" style="left:${PRESENT.x}%;top:${PRESENT.y}%" aria-label="December 25">
+        <span class="box"><span class="lid"></span><span class="bow"><i></i><i></i></span><span class="tag">25</span></span>
+        ${badge ? `<span class="badge">${badge}</span>` : ''}
+      </button>`;
+  }
+  return html;
+}
+function refreshOrnaments() {
+  const o = $('.ornaments');
+  if (!o) return renderMain();
+  o.innerHTML = ornamentsHTML();
+  o.classList.add('no-intro');
+  const c = state.cal;
+  const view = state.mode === 'view';
+  const done = view ? Object.keys(c.days).filter((d) => isOpened(+d)).length : filledCount();
+  const ring = $('.ring');
+  if (ring) { ring.style.setProperty('--p', done / 25); ring.querySelector('b').textContent = done; }
+}
+
+// ---------------------------------------------------------------- day tap
+async function onDayTap(day, el) {
+  sound.unlock();
+  const r = el.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  if (state.mode === 'edit') {
+    sound.tap();
+    fx.sparkle(cx, cy, 16);
+    vibrate(8);
+    el.classList.add('boop');
+    setTimeout(() => el.classList.remove('boop'), 500);
+    openEditor(day);
+    return;
+  }
+  const unlocked = isUnlocked(day);
+  if (!unlocked && !(state.cal.role === 'mine' && state.peek.has(day))) {
+    sound.locked();
+    vibrate([20, 40, 20]);
+    fx.frost(cx, cy, 22);
+    el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+    const n = daysUntil(day);
+    if (state.cal.role === 'mine') {
+      state.peek.add(day);
+      toast(`Locked for them until Dec ${day}. Tap again to peek (only you can).`, 'lock', 3400);
+    } else {
+      toast(n === 1 ? `Not yet! This one opens tomorrow ❄︎` : `Patience! Opens in ${n} days, on December ${day} ❄︎`, 'lock');
+    }
+    return;
+  }
+  await playOpening(day, el);
+}
+
+// ---------------------------------------------------------------- opening animation
+async function playOpening(day, el) {
+  const isPresent = day === 25;
+  const src = isPresent ? el.querySelector('.box') : el.querySelector('.ball');
+  const r = src.getBoundingClientRect();
+  const W = window.innerWidth, H = window.innerHeight;
+  const size = Math.min(W, H) * (isPresent ? 0.42 : 0.38);
+  const ov = document.createElement('div');
+  ov.className = 'opening';
+  const colorCls = [...el.classList].filter((c) => c.startsWith('b-') || c.startsWith('p-')).join(' ');
+  ov.innerHTML = isPresent
+    ? `<div class="op-veil"></div><div class="op-flash"></div>
+       <div class="op-obj present-big"><span class="box"><span class="lid"></span><span class="bow"><i></i><i></i></span><span class="tag">25</span></span></div>`
+    : `<div class="op-veil"></div><div class="op-flash"></div>
+       <div class="op-obj ${colorCls}">
+         <span class="half l"><span class="ball"><span class="num">${day}</span></span></span>
+         <span class="half r"><span class="ball"><span class="num">${day}</span></span></span>
+       </div>`;
+  overlays.appendChild(ov);
+  const obj = ov.querySelector('.op-obj');
+  Object.assign(obj.style, { left: `${W / 2 - size / 2}px`, top: `${H / 2 - size / 2}px`, width: `${size}px`, height: `${size}px` });
+  el.classList.add('flown');
+
+  if (reduceMotion) {
+    ov.remove(); el.classList.remove('flown');
+    await markOpened(day); refreshOrnaments();
+    return openReveal(day);
+  }
+
+  sound.whoosh();
+  const sx = r.width / size, dx = r.left + r.width / 2 - W / 2, dy = r.top + r.height / 2 - H / 2;
+  ov.querySelector('.op-veil').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, fill: 'forwards' });
+  await obj.animate([
+    { transform: `translate(${dx}px, ${dy}px) scale(${sx})` },
+    { transform: `translate(${dx * 0.3}px, ${dy * 0.3 - 40}px) scale(${(sx + 1) / 2}) rotate(-8deg)`, offset: 0.6 },
+    { transform: 'translate(0,0) scale(1) rotate(0deg)' },
+  ], { duration: 700, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }).finished;
+
+  // anticipation wobble
+  sound.jingle();
+  vibrate(10);
+  await obj.animate([
+    { transform: 'rotate(0)' }, { transform: 'rotate(-9deg) scale(1.03)' }, { transform: 'rotate(8deg) scale(1.05)' },
+    { transform: 'rotate(-6deg) scale(1.07)' }, { transform: 'rotate(5deg) scale(1.08)' }, { transform: 'rotate(0) scale(1.12)' },
+  ], { duration: 650, easing: 'ease-in-out', fill: 'forwards' }).finished;
+
+  // crack open
+  sound.open();
+  vibrate([15, 30, 40]);
+  fx.burst(W / 2, H / 2, { confetti: 120, sparks: 50 });
+  ov.querySelector('.op-flash').animate([{ opacity: 0, transform: 'scale(.2)' }, { opacity: 1, transform: 'scale(1.4)', offset: 0.25 }, { opacity: 0, transform: 'scale(2.4)' }], { duration: 900, easing: 'ease-out', fill: 'forwards' });
+  if (isPresent) {
+    const lid = obj.querySelector('.lid'), bow = obj.querySelector('.bow');
+    lid.animate([{ transform: 'translateY(0) rotate(0)' }, { transform: 'translate(40px,-260px) rotate(35deg)', opacity: 0 }], { duration: 800, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' });
+    bow.animate([{ transform: 'translateY(0) rotate(0)' }, { transform: 'translate(-60px,-300px) rotate(-60deg)', opacity: 0 }], { duration: 850, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' });
+    obj.animate([{ transform: 'scale(1.12)', opacity: 1 }, { transform: 'scale(.9) translateY(40px)', opacity: 0 }], { duration: 700, delay: 250, fill: 'forwards' });
+  } else {
+    obj.querySelector('.half.l').animate([{ transform: 'translate(0,0) rotate(0)' }, { transform: 'translate(-46vw, 18vh) rotate(-75deg)', opacity: 0 }], { duration: 900, easing: 'cubic-bezier(.25,.6,.3,1)', fill: 'forwards' });
+    obj.querySelector('.half.r').animate([{ transform: 'translate(0,0) rotate(0)' }, { transform: 'translate(46vw, 18vh) rotate(75deg)', opacity: 0 }], { duration: 900, easing: 'cubic-bezier(.25,.6,.3,1)', fill: 'forwards' });
+  }
+  await markOpened(day);
+  await wait(280);
+  const revealDone = openReveal(day, true);
+  await wait(500);
+  ov.querySelector('.op-veil').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' });
+  await wait(520);
+  ov.remove();
+  el.classList.remove('flown');
+  refreshOrnaments();
+  return revealDone;
+}
+
+// ---------------------------------------------------------------- reveal
+async function itemHTML(it, idx) {
+  const d = `style="--k:${idx}"`;
+  switch (it.type) {
+    case 'note':
+      return `<article class="rv rv-note" ${d}><div class="paper"><p>${esc(it.text).replace(/\n/g, '<br>')}</p>${state.cal.from ? `<span class="sig">— ${esc(state.cal.from)}</span>` : ''}</div></article>`;
+    case 'photo': {
+      const u = await media.url(it.mediaId);
+      if (!u) return '';
+      return `<article class="rv rv-photo" ${d}><figure class="polaroid" style="--tilt:${idx % 2 ? 2.5 : -2.5}deg"><span class="tape"></span><img src="${u}" alt="${esc(it.caption || 'photo')}" loading="lazy"/>${it.caption ? `<figcaption>${esc(it.caption)}</figcaption>` : ''}</figure></article>`;
+    }
+    case 'video': {
+      const u = await media.url(it.mediaId);
+      if (!u) return '';
+      return `<article class="rv rv-video" ${d}><div class="vframe"><video src="${u}#t=0.1" playsinline controls preload="metadata"></video><span class="vlabel">${icon('video')} video note</span></div>${it.caption ? `<p class="cap">${esc(it.caption)}</p>` : ''}</article>`;
+    }
+    case 'voice': {
+      const u = await media.url(it.mediaId);
+      if (!u) return '';
+      const bars = Array.from({ length: 28 }, (_, i) => `<i style="--h:${(30 + Math.abs(Math.sin(i * 1.7 + idx)) * 70).toFixed(0)}%;--j:${i}"></i>`).join('');
+      return `<article class="rv rv-voice" ${d}><div class="voice-card"><button class="vplay" data-a="vplay" aria-label="Play voice note">${icon('play')}</button><div class="vbars">${bars}</div><span class="vtime">voice note</span><audio src="${u}" preload="metadata"></audio></div>${it.caption ? `<p class="cap">${esc(it.caption)}</p>` : ''}</article>`;
+    }
+    case 'song': {
+      const emb = it.url ? songEmbed(it.url) : null;
+      const au = it.mediaId ? await media.url(it.mediaId) : '';
+      const url = safeUrl(it.url);
+      let player = '';
+      if (au) player = `<div class="vinyl-row"><div class="vinyl"><div class="label">${icon('heart')}</div></div><div class="vinyl-meta"><b>${esc(it.title || 'A song for you')}</b><span>${esc(it.artist || '')}</span><button class="btn primary sm" data-a="vinyl">${icon('play')} play</button></div><audio src="${au}" preload="metadata"></audio></div>`;
+      else if (emb) player = `<div class="embed ${emb.h === 'video' ? 'ratio' : ''}" ${emb.h !== 'video' ? `style="height:${emb.h}px"` : ''}><iframe src="${emb.src}" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" allowfullscreen title="${esc(it.title || 'song')}"></iframe></div>`;
+      else if (url) player = `<div class="vinyl-row"><div class="vinyl spin"><div class="label">${icon('song')}</div></div><div class="vinyl-meta"><b>${esc(it.title || 'A song for you')}</b><span>${esc(it.artist || hostOf(url))}</span><a class="btn primary sm" href="${esc(url)}" target="_blank" rel="noopener">${icon('external')} listen</a></div></div>`;
+      return `<article class="rv rv-song" ${d}><div class="song-card"><p class="kicker">${icon('song')} a song for you</p>${(au || !emb) ? '' : `<p class="song-title">${esc(it.title || '')}${it.artist ? ` <span>· ${esc(it.artist)}</span>` : ''}</p>`}${player}${it.why ? `<p class="why">“${esc(it.why)}”</p>` : ''}</div></article>`;
+    }
+    case 'giftcard': {
+      const url = safeUrl(it.redeemUrl);
+      return `<article class="rv rv-gift" ${d}>
+        <div class="gcard"><div class="gshine"></div>
+          <div class="g-top"><span class="g-brand">${esc(it.brand || 'Gift card')}</span><span class="g-chip"></span></div>
+          <div class="g-amount">${esc(it.amount || '')}</div>
+          <div class="g-code-wrap">
+            <span class="g-code">${esc(it.code || '—')}</span>${it.pin ? `<span class="g-pin">PIN ${esc(it.pin)}</span>` : ''}
+            <canvas class="scratch" aria-label="Scratch to reveal the code"></canvas>
+          </div>
+        </div>
+        ${it.message ? `<p class="cap">${esc(it.message)}</p>` : ''}
+        <div class="row-actions">
+          ${it.code ? `<button class="btn ghost sm" data-a="copy" data-copy="${esc(it.code)}">${icon('copy')} copy code</button>` : ''}
+          ${url ? `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener">${icon('external')} redeem</a>` : ''}
+        </div></article>`;
+    }
+    case 'link': {
+      const url = safeUrl(it.url);
+      if (!url) return '';
+      return `<article class="rv rv-link" ${d}><a class="link-card" href="${esc(url)}" target="_blank" rel="noopener"><span class="lk-ico">${icon('link')}</span><span class="lk-body"><b>${esc(it.title || hostOf(url))}</b><small>${esc(hostOf(url))}</small>${it.note ? `<em>${esc(it.note)}</em>` : ''}</span>${icon('external', 'lk-go')}</a></article>`;
+    }
+    case 'coupon':
+      return `<article class="rv rv-coupon" ${d}><div class="ticket ${it.redeemed ? 'redeemed' : ''}" data-id="${esc(it.id)}">
+        <div class="t-left"><span class="t-kicker">coupon</span><b class="t-title">${esc(it.title || 'A little treat')}</b>${it.details ? `<p>${esc(it.details)}</p>` : ''}${it.expires ? `<small>valid until ${esc(it.expires)}</small>` : ''}</div>
+        <div class="t-right"><button class="t-redeem" data-a="redeem" data-id="${esc(it.id)}">${it.redeemed ? 'redeemed' : 'redeem'}</button></div>
+        <span class="stamp">redeemed ♥</span></div></article>`;
+  }
+  return '';
+}
+
+async function openReveal(day, fromAnimation = false) {
+  closeLayer('.reveal');
+  const items = itemsOf(day);
+  const parts = [];
+  for (let i = 0; i < items.length; i++) parts.push(await itemHTML(items[i], i));
+  const opened = Array.from({ length: 25 }, (_, i) => i + 1).filter((d) => state.mode === 'edit' || isUnlocked(d) || isOpened(d));
+  const idx = opened.indexOf(day);
+  const prev = idx > 0 ? opened[idx - 1] : null, next = idx >= 0 && idx < opened.length - 1 ? opened[idx + 1] : null;
+  const el = document.createElement('div');
+  el.className = 'reveal layer' + (fromAnimation ? ' from-burst' : '');
+  el.innerHTML = `
+    <div class="reveal-backdrop" data-a="close-reveal"></div>
+    <section class="reveal-card" role="dialog" aria-modal="true" aria-label="December ${day}">
+      <button class="icon-btn close" data-a="close-reveal" aria-label="Close">${icon('x')}</button>
+      <header class="rh">
+        <span class="rh-month">December</span>
+        <span class="rh-num">${day}</span>
+        <span class="rh-sub">${esc(weekday(day))}${state.cal.from ? ` · with love from ${esc(state.cal.from)}` : ''}</span>
+      </header>
+      <div class="rv-list">${parts.join('') || `<div class="rv-empty"><div class="empty-orn"></div><p>${state.cal.role === 'mine' ? 'Nothing here yet. Switch to <b>create</b> to fill this day.' : 'This one holds only a hug and a wish for a lovely day ✦'}</p></div>`}</div>
+      <footer class="rf">
+        <button class="btn ghost sm" data-a="reveal-go" data-day="${prev ?? ''}" ${prev ? '' : 'disabled'}>${icon('left')} ${prev ? `Dec ${prev}` : ''}</button>
+        <span class="rf-dots">✦</span>
+        <button class="btn ghost sm" data-a="reveal-go" data-day="${next ?? ''}" ${next ? '' : 'disabled'}>${next ? `Dec ${next}` : ''} ${icon('right')}</button>
+      </footer>
+    </section>`;
+  overlays.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  $$('.scratch', el).forEach(setupScratch);
+  // duck background music while media plays
+  $$('video, audio', el).forEach((m) => {
+    m.addEventListener('play', () => { sound.duck(true); $$('video, audio', el).forEach((o) => o !== m && o.pause()); });
+    m.addEventListener('pause', () => sound.duck(false));
+    m.addEventListener('ended', () => sound.duck(false));
+  });
+  if (items.some((i) => i.type === 'song' && !i.mediaId && songEmbed(i.url || ''))) sound.duck(true);
+  el._day = day;
+}
+
+function setupScratch(cv) {
+  const wrap = cv.parentElement;
+  const r = wrap.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  const c = cv.getContext('2d');
+  c.scale(dpr, dpr);
+  const g = c.createLinearGradient(0, 0, r.width, r.height);
+  g.addColorStop(0, '#c9ccd6'); g.addColorStop(0.5, '#f4f5f8'); g.addColorStop(1, '#a9aebd');
+  c.fillStyle = g; c.fillRect(0, 0, r.width, r.height);
+  for (let i = 0; i < 160; i++) { c.fillStyle = `rgba(255,255,255,${Math.random() * 0.6})`; c.fillRect(Math.random() * r.width, Math.random() * r.height, 1.5, 1.5); }
+  c.fillStyle = '#5b6072';
+  c.font = '600 13px Outfit, system-ui, sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('✦ scratch to reveal ✦', r.width / 2, r.height / 2);
+  c.globalCompositeOperation = 'destination-out';
+  let down = false, last = null, moves = 0, done = false;
+  const pt = (e) => { const b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  const scratch = (p) => {
+    c.lineWidth = 26; c.lineCap = 'round';
+    c.beginPath(); c.moveTo((last || p).x, (last || p).y); c.lineTo(p.x, p.y); c.stroke();
+    last = p;
+    if (++moves % 12 === 0) check();
+  };
+  const check = () => {
+    if (done) return;
+    const data = c.getImageData(0, 0, cv.width, cv.height).data;
+    let clear = 0;
+    for (let i = 3; i < data.length; i += 64) if (data[i] === 0) clear++;
+    if (clear / (data.length / 64) > 0.5) {
+      done = true;
+      cv.classList.add('gone');
+      const b = cv.getBoundingClientRect();
+      fx.sparkle(b.left + b.width / 2, b.top + b.height / 2, 30);
+      sound.jingle();
+      vibrate(20);
+    }
+  };
+  cv.addEventListener('pointerdown', (e) => { down = true; last = null; cv.setPointerCapture(e.pointerId); scratch(pt(e)); });
+  cv.addEventListener('pointermove', (e) => { if (down) scratch(pt(e)); });
+  cv.addEventListener('pointerup', () => { down = false; check(); });
+  cv.addEventListener('pointercancel', () => { down = false; });
+}
+
+// ---------------------------------------------------------------- layers
+function closeLayer(sel) {
+  $$(sel, overlays).forEach((el) => {
+    el.classList.remove('show');
+    el.classList.add('hide');
+    $$('video, audio', el).forEach((m) => m.pause());
+    setTimeout(() => el.remove(), 420);
+  });
+  if (sel === '.reveal') sound.duck(false);
+}
+
+function sheet(cls, inner) {
+  closeLayer('.sheet-wrap');
+  const el = document.createElement('div');
+  el.className = `sheet-wrap layer ${cls}`;
+  el.innerHTML = `<div class="sheet-backdrop" data-a="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true"><div class="grabber" data-drag></div>${inner}</section>`;
+  overlays.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  enableDragClose(el);
+  return el;
+}
+
+function enableDragClose(wrap) {
+  const sh = $('.sheet', wrap);
+  let y0 = null, x0 = 0, dy = 0, dx = 0, horizontal = false;
+  sh.addEventListener('touchstart', (e) => {
+    const onHandle = e.target.closest('[data-drag]');
+    const scroller = $('.sheet-scroll', sh);
+    const atTop = !scroller || scroller.scrollTop <= 0;
+    if (!onHandle && !(atTop && e.target.closest('.sheet-head'))) { y0 = null; }
+    else y0 = e.touches[0].clientY;
+    x0 = e.touches[0].clientX; dx = 0; dy = 0; horizontal = false;
+    sh._swipeStart = e.target.closest('.sheet-head') ? { x: x0, y: e.touches[0].clientY } : null;
+  }, { passive: true });
+  sh.addEventListener('touchmove', (e) => {
+    if (sh._swipeStart) { dx = e.touches[0].clientX - sh._swipeStart.x; if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(e.touches[0].clientY - sh._swipeStart.y)) horizontal = true; }
+    if (y0 == null || horizontal) return;
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    sh.style.transition = 'none';
+    sh.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  sh.addEventListener('touchend', () => {
+    sh.style.transition = '';
+    sh.style.transform = '';
+    if (horizontal && wrap.classList.contains('editor') && Math.abs(dx) > 60) { gotoEditorDay(state.editorDay + (dx < 0 ? 1 : -1)); }
+    else if (y0 != null && dy > 110) closeLayer('.sheet-wrap');
+    y0 = null; sh._swipeStart = null;
+  });
+}
+
+// ---------------------------------------------------------------- editor
+function openEditor(day) {
+  state.editorDay = day;
+  state.form = null;
+  const wrap = sheet('editor', `
+    <header class="sheet-head ed-head">
+      <button class="icon-btn" data-a="ed-prev" aria-label="Previous day">${icon('left')}</button>
+      <div class="ed-title"></div>
+      <button class="icon-btn" data-a="ed-next" aria-label="Next day">${icon('right')}</button>
+      <button class="icon-btn close" data-a="close-sheet" aria-label="Close">${icon('x')}</button>
+    </header>
+    <div class="sheet-scroll">
+      <div class="add-grid">${Object.entries(TYPES).map(([k, t]) => `<button class="chip t-${k}" data-a="add" data-type="${k}">${icon(t.icon)}<span>${t.label}</span></button>`).join('')}</div>
+      <div class="ed-form"></div>
+      <div class="ed-items"></div>
+    </div>
+    <footer class="sheet-foot">
+      <button class="btn ghost" data-a="ed-preview">${icon('eye')} preview this day</button>
+      <button class="btn primary" data-a="close-sheet">${icon('check')} done</button>
+    </footer>`);
+  renderEditorBody(wrap);
+}
+function gotoEditorDay(d) {
+  if (d < 1 || d > 25) return;
+  state.editorDay = d;
+  state.form = null;
+  const wrap = $('.sheet-wrap.editor');
+  if (!wrap) return;
+  const sh = $('.sheet', wrap);
+  sh.classList.remove('slide'); void sh.offsetWidth; sh.classList.add('slide');
+  sound.tap();
+  renderEditorBody(wrap);
+}
+async function renderEditorBody(wrap = $('.sheet-wrap.editor')) {
+  if (!wrap) return;
+  const d = state.editorDay;
+  $('.ed-title', wrap).innerHTML = `<small>December</small><b>${d}</b><em>${esc(weekday(d))}${d === 25 ? ' · the big present' : ''}</em>`;
+  $('[data-a="ed-prev"]', wrap).disabled = d <= 1;
+  $('[data-a="ed-next"]', wrap).disabled = d >= 25;
+  renderForm(wrap);
+  const items = itemsOf(d);
+  const list = $('.ed-items', wrap);
+  if (!items.length) {
+    list.innerHTML = `<div class="ed-empty"><div class="empty-orn"></div><p>This ornament is empty.<br/>Add a note, a memory, a song, or a little treat.</p></div>`;
+    return;
+  }
+  const rows = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    let thumb = `<span class="it-ico t-${it.type}">${icon(TYPES[it.type].icon)}</span>`;
+    if (it.type === 'photo' && it.mediaId) thumb = `<img class="it-thumb" src="${await media.url(it.mediaId)}" alt=""/>`;
+    if (it.type === 'video' && it.mediaId) thumb = `<video class="it-thumb" src="${await media.url(it.mediaId)}#t=0.1" muted playsinline preload="metadata"></video>`;
+    rows.push(`
+      <div class="ed-item" style="--k:${i}">
+        ${thumb}
+        <div class="it-body"><small>${TYPES[it.type].label}</small><span>${esc(summary(it))}</span></div>
+        <div class="it-actions">
+          <button class="icon-btn sm" data-a="it-up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">${icon('up')}</button>
+          <button class="icon-btn sm" data-a="it-edit" data-i="${i}" aria-label="Edit">${icon('edit')}</button>
+          <button class="icon-btn sm danger" data-a="it-del" data-i="${i}" aria-label="Delete">${icon('trash')}</button>
+        </div>
+      </div>`);
+  }
+  list.innerHTML = `<p class="ed-count">${plural(items.length, 'surprise')} inside</p>` + rows.join('');
+}
+function summary(it) {
+  switch (it.type) {
+    case 'note': return it.text?.slice(0, 90) || '';
+    case 'photo': case 'video': case 'voice': return it.caption || (it.type === 'photo' ? 'a photo' : it.type === 'video' ? 'a video message' : 'a voice message');
+    case 'song': return [it.title, it.artist].filter(Boolean).join(' · ') || hostOf(safeUrl(it.url)) || 'uploaded song';
+    case 'giftcard': return [it.brand, it.amount].filter(Boolean).join(' · ') || 'gift card';
+    case 'link': return it.title || hostOf(safeUrl(it.url));
+    case 'coupon': return it.title || 'coupon';
+  }
+  return '';
+}
+
+function field(name, label, value = '', { type = 'text', placeholder = '', area = false, required = false, rows = 4, extra = '' } = {}) {
+  const v = esc(value);
+  return `<label class="field"><span>${label}</span>${area
+    ? `<textarea name="${name}" rows="${rows}" placeholder="${esc(placeholder)}" ${required ? 'required' : ''} ${extra}>${v}</textarea>`
+    : `<input name="${name}" type="${type}" value="${v}" placeholder="${esc(placeholder)}" ${required ? 'required' : ''} ${extra}/>`}</label>`;
+}
+
+function renderForm(wrap) {
+  const box = $('.ed-form', wrap);
+  $$('.chip', wrap).forEach((c) => c.classList.toggle('active', !!state.form && c.dataset.type === state.form.type && state.form.index == null));
+  if (!state.form) { box.innerHTML = ''; box.classList.remove('open'); return; }
+  const f = state.form;
+  const it = f.item || {};
+  let body = '';
+  const mediaPick = (accept, kind) => `
+    <div class="media-pick">
+      <div class="mp-preview">${f.previewUrl ? (kind === 'photo' ? `<img src="${f.previewUrl}" alt=""/>` : kind === 'video' ? `<video src="${f.previewUrl}" playsinline controls></video>` : `<audio src="${f.previewUrl}" controls></audio>`) : `<span class="mp-empty">${icon(kind === 'photo' ? 'photo' : kind === 'video' ? 'video' : kind === 'voice' ? 'voice' : 'song')}</span>`}</div>
+      <div class="mp-btns">
+        ${(kind === 'video' || kind === 'voice') && canRecord() ? `<button type="button" class="btn primary sm" data-a="record" data-kind="${kind}">${icon(kind === 'video' ? 'camera' : 'voice')} record</button>` : ''}
+        <label class="btn ghost sm file-btn">${icon('upload')} ${f.previewUrl ? 'replace' : 'choose file'}<input type="file" accept="${accept}" data-pick="${kind}" hidden/></label>
+      </div>
+    </div>`;
+  switch (f.type) {
+    case 'note':
+      body = field('text', 'your note', it.text, { area: true, rows: 6, required: true, placeholder: NOTE_PROMPTS[(state.editorDay * 3) % NOTE_PROMPTS.length] });
+      break;
+    case 'photo':
+      body = mediaPick('image/*', 'photo') + field('caption', 'caption (optional)', it.caption, { placeholder: 'our first snow day' });
+      break;
+    case 'video':
+      body = mediaPick('video/*', 'video') + field('caption', 'caption (optional)', it.caption, { placeholder: 'press play, I have something to tell you' });
+      break;
+    case 'voice':
+      body = mediaPick('audio/*', 'voice') + field('caption', 'caption (optional)', it.caption, { placeholder: 'listen with your eyes closed' });
+      break;
+    case 'song':
+      body = field('url', 'song link (Spotify, YouTube, Apple Music, SoundCloud)', it.url, { type: 'url', placeholder: 'https://open.spotify.com/track/…', extra: 'inputmode="url"' })
+        + `<div class="or"><span>or upload an audio file</span></div>` + mediaPick('audio/*', 'song')
+        + `<div class="two">${field('title', 'title', it.title, { placeholder: 'Song name' })}${field('artist', 'artist', it.artist, { placeholder: 'Artist' })}</div>`
+        + field('why', 'why this song?', it.why, { area: true, rows: 2, placeholder: 'it was playing when…' });
+      break;
+    case 'giftcard':
+      body = `<div class="two">${field('brand', 'store / brand', it.brand, { required: true, placeholder: 'Bookshop' })}${field('amount', 'amount', it.amount, { placeholder: '$50' })}</div>`
+        + `<div class="two">${field('code', 'code', it.code, { placeholder: 'XXXX-XXXX-XXXX' })}${field('pin', 'PIN (optional)', it.pin, { placeholder: '1234' })}</div>`
+        + field('redeemUrl', 'redeem link (optional)', it.redeemUrl, { type: 'url', placeholder: 'https://…' })
+        + field('message', 'message', it.message, { placeholder: 'for a cozy new read ☕' })
+        + `<p class="fine">The code stays hidden under a scratch-off foil until they scratch it.</p>`;
+      break;
+    case 'link':
+      body = field('url', 'link', it.url, { type: 'url', required: true, placeholder: 'https://…', extra: 'inputmode="url"' })
+        + field('title', 'title', it.title, { placeholder: 'A playlist I made for you' })
+        + field('note', 'note (optional)', it.note, { placeholder: 'open this when you can’t sleep' });
+      break;
+    case 'coupon':
+      body = field('title', 'coupon for…', it.title, { required: true, placeholder: 'One breakfast in bed' })
+        + field('details', 'details', it.details, { area: true, rows: 2, placeholder: 'with pancakes and fresh coffee' })
+        + field('expires', 'valid until (optional)', it.expires, { placeholder: 'New Year’s Eve' });
+      break;
+  }
+  box.innerHTML = `
+    <form class="form-card t-${f.type}" data-form>
+      <div class="fc-head"><span class="it-ico t-${f.type}">${icon(TYPES[f.type].icon)}</span><b>${f.index != null ? 'edit' : 'add'} ${TYPES[f.type].label}</b>
+        <button type="button" class="icon-btn sm" data-a="form-cancel" aria-label="Cancel">${icon('x')}</button></div>
+      ${body}
+      <div class="fc-actions"><button type="button" class="btn ghost" data-a="form-cancel">cancel</button><button class="btn primary" type="submit">${icon('check')} ${f.index != null ? 'save' : 'add to ornament'}</button></div>
+    </form>`;
+  box.classList.add('open');
+  const first = $('textarea, input:not([type=file])', box);
+  if (first && f.type === 'note' && !matchMedia('(pointer: coarse)').matches) first.focus();
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+async function submitForm(form) {
+  const f = state.form;
+  const data = Object.fromEntries(new FormData(form).entries());
+  delete data[''];
+  const isMedia = ['photo', 'video', 'voice'].includes(f.type);
+  if (isMedia && !f.blob && !(f.item && f.item.mediaId)) { toast('Please add a file first', 'upload'); return; }
+  if (f.type === 'song' && !data.url && !f.blob && !(f.item && f.item.mediaId)) { toast('Add a song link or upload a file', 'song'); return; }
+  if ((f.type === 'link' || (f.type === 'song' && data.url)) && !safeUrl(data.url)) { toast('That link doesn’t look right', 'link'); return; }
+  if (data.redeemUrl && !safeUrl(data.redeemUrl)) { toast('That redeem link doesn’t look right', 'link'); return; }
+  const btn = $('button[type=submit]', form);
+  btn.disabled = true; btn.classList.add('busy');
+  try {
+    const item = { ...(f.item || {}), ...data, type: f.type, id: (f.item && f.item.id) || uid() };
+    for (const k of Object.keys(item)) if (typeof item[k] === 'string') item[k] = item[k].trim();
+    if (f.blob) {
+      if (item.mediaId) await media.remove(item.mediaId);
+      item.mediaId = await media.save(f.blob);
+    }
+    const list = itemsOf(state.editorDay);
+    if (f.index != null) list[f.index] = item; else list.push(item);
+    await save();
+    if (f.previewUrl && !f.sharedPreview) URL.revokeObjectURL(f.previewUrl);
+    state.form = null;
+    sound.jingle();
+    vibrate(12);
+    const r = form.getBoundingClientRect();
+    fx.sparkle(r.left + r.width / 2, r.top + 40, 26);
+    toast(f.index != null ? 'Saved ✦' : `Tucked into December ${state.editorDay} ✦`, 'check', 1800);
+    renderEditorBody();
+    refreshOrnaments();
+  } catch (e) {
+    console.error(e);
+    toast('Could not save. Your device storage may be full.', 'x', 4000);
+    btn.disabled = false; btn.classList.remove('busy');
+  }
+}
+
+async function setFormBlob(blob) {
+  if (!state.form || !blob) return;
+  if (state.form.previewUrl && !state.form.sharedPreview) URL.revokeObjectURL(state.form.previewUrl);
+  state.form.sharedPreview = false;
+  if (state.form.type === 'photo') blob = await compressImage(blob);
+  if (blob.size > 150 * 1024 * 1024) { toast('That file is too large (max 150 MB)', 'x'); return; }
+  state.form.blob = blob;
+  state.form.previewUrl = URL.createObjectURL(blob);
+  const wrap = $('.sheet-wrap.editor');
+  // keep typed values
+  const form = $('[data-form]', wrap);
+  if (form) state.form.item = { ...(state.form.item || {}), ...Object.fromEntries(new FormData(form).entries()) };
+  renderForm(wrap);
+}
+
+// ---------------------------------------------------------------- settings / share / library
+function openSettings() {
+  const c = state.cal;
+  const mine = c.role === 'mine';
+  const y = defaultYear();
+  const snow = localStorage.getItem('advent.snow') || '1';
+  const wrap = sheet('settings', `
+    <header class="sheet-head"><h2>${icon('sliders')} settings</h2><button class="icon-btn close" data-a="close-sheet" aria-label="Close">${icon('x')}</button></header>
+    <div class="sheet-scroll">
+      ${mine ? `
+      <form class="stack" data-settings>
+        ${field('title', 'calendar title', c.title, { placeholder: 'Our December' })}
+        <div class="two">${field('to', 'for', c.to, { placeholder: 'their name' })}${field('from', 'from', c.from, { placeholder: 'your name' })}</div>
+        <label class="field"><span>year</span><select name="year">${[y - 1, y, y + 1].map((v) => `<option ${v === c.year ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label class="toggle"><input type="checkbox" name="lock" ${c.lock ? 'checked' : ''}/><i></i><span><b>Unlock one day at a time</b><small>Each ornament opens on its date in December. Turn off to let them open everything now.</small></span></label>
+        <label class="toggle"><input type="checkbox" name="shuffle" ${c.order === 'shuffled' ? 'checked' : ''}/><i></i><span><b>Shuffle ornaments</b><small>Hide the days around the tree like a treasure hunt.</small></span></label>
+        <button class="btn primary" type="submit">${icon('check')} save changes</button>
+      </form>` : `
+      <div class="info-card"><b>${esc(c.title)}</b><p>${c.from ? `A calendar from ${esc(c.from)}. ` : ''}You opened ${c.opened.length} of 25.</p></div>`}
+      <div class="stack">
+        <p class="label">snowfall</p>
+        <div class="pills" role="radiogroup">${[['0.3', 'light'], ['1', 'cozy'], ['2', 'blizzard']].map(([v, l]) => `<button class="pill ${snow === v ? 'active' : ''}" data-a="snow" data-v="${v}">${l}</button>`).join('')}</div>
+      </div>
+      <div class="stack">
+        <p class="label">your data</p>
+        ${mine ? `<button class="btn ghost" data-a="backup">${icon('download')} save a backup file</button>` : `<button class="btn ghost" data-a="reset-opened">${icon('flip')} close all ornaments again</button>`}
+        <button class="btn ghost danger" data-a="delete-cal">${icon('trash')} delete this calendar</button>
+        <p class="fine">Everything is stored privately on this device. Nothing is uploaded anywhere.</p>
+      </div>
+    </div>`);
+  return wrap;
+}
+
+function openShare() {
+  const c = state.cal;
+  const dropped = share.countMedia(c);
+  const filled = filledCount();
+  sheet('share', `
+    <header class="sheet-head"><h2>${icon('gift')} send your calendar</h2><button class="icon-btn close" data-a="close-sheet" aria-label="Close">${icon('x')}</button></header>
+    <div class="sheet-scroll">
+      <div class="share-hero"><div class="env"><div class="env-flap"></div><div class="env-letter">${icon('heart')}</div></div>
+        <p>${filled ? `${plural(filled, 'day')} filled with love${c.to ? ` for <b>${esc(c.to)}</b>` : ''}.` : 'Your calendar is still empty. Fill a few ornaments first!'}</p></div>
+      <button class="share-opt" data-a="send-file">
+        <span class="so-ico">${icon('gift')}</span>
+        <span class="so-body"><b>Send as a gift file</b><small>Includes everything: photos, video notes, voice notes and uploaded songs. Share it via WhatsApp, Messages, AirDrop, email… They open it in this app with “Open a gift file”.</small></span>
+      </button>
+      <button class="share-opt" data-a="send-link">
+        <span class="so-ico">${icon('link')}</span>
+        <span class="so-body"><b>Send a magic link</b><small>One tap to open, nothing to download. Holds notes, songs (links), gift cards, links and coupons.${dropped ? ` <em>${plural(dropped, 'photo/video/voice item')} can’t fit in a link: use the gift file for those.</em>` : ''}</small></span>
+      </button>
+      <button class="share-opt" data-a="mode" data-v="view">
+        <span class="so-ico">${icon('eye')}</span>
+        <span class="so-body"><b>Preview as them</b><small>See the tree exactly as they will, with locked days and the opening animation.</small></span>
+      </button>
+    </div>`);
+}
+
+async function openLibrary() {
+  const all = (await db.all('calendars')).sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0));
+  sheet('library', `
+    <header class="sheet-head"><h2>${icon('layers')} your calendars</h2><button class="icon-btn close" data-a="close-sheet" aria-label="Close">${icon('x')}</button></header>
+    <div class="sheet-scroll">
+      <div class="lib-list">
+        ${all.map((c) => `
+          <button class="lib-item ${state.cal && c.id === state.cal.id ? 'current' : ''}" data-a="switch" data-id="${esc(c.id)}">
+            <span class="lib-orn b-${COLORS[(c.id.charCodeAt(0) + c.id.charCodeAt(1)) % COLORS.length]}"><span class="ball"></span></span>
+            <span class="lib-body"><b>${esc(c.title)}</b><small>${c.role === 'mine' ? `made by you${c.to ? ` for ${esc(c.to)}` : ''}` : `received${c.from ? ` from ${esc(c.from)}` : ''}`} · ${c.year}</small></span>
+            ${state.cal && c.id === state.cal.id ? `<span class="lib-cur">open</span>` : icon('right')}
+          </button>`).join('')}
+      </div>
+      <div class="stack">
+        <button class="btn primary" data-a="new-cal">${icon('plus')} create a new calendar</button>
+        <label class="btn ghost file-btn">${icon('upload')} open a gift file<input type="file" accept=".json,application/json" data-import hidden/></label>
+        <button class="btn ghost" data-a="demo">${icon('sparkle')} explore a demo calendar</button>
+      </div>
+    </div>`);
+}
+
+// ---------------------------------------------------------------- welcome / envelope
+function showWelcome() {
+  app.innerHTML = '';
+  const el = document.createElement('div');
+  el.className = 'welcome layer';
+  const word = 'Advent';
+  el.innerHTML = `
+    <div class="wl-inner">
+      <div class="wl-orns"><span class="w-orn b-ruby"><span class="ball"></span></span><span class="w-orn b-gold"><span class="ball"></span></span><span class="w-orn b-frost"><span class="ball"></span></span></div>
+      <h1 class="wl-title">${[...word].map((ch, i) => `<span style="--c:${i}">${ch}</span>`).join('')}</h1>
+      <p class="wl-sub">twenty-five little surprises,<br/>one magical tree</p>
+      <form class="wl-form glass" data-welcome>
+        <div class="two">${field('to', 'who is it for?', '', { placeholder: 'their name', required: true, extra: 'autocomplete="off"' })}${field('from', 'from', '', { placeholder: 'your name', extra: 'autocomplete="off"' })}</div>
+        ${field('title', 'give it a name', '', { placeholder: 'Our December' })}
+        <button class="btn primary big" type="submit">${icon('sparkle')} start decorating</button>
+      </form>
+      <div class="wl-alt">
+        <label class="link-btn file-btn">${icon('gift')} I received a gift file<input type="file" accept=".json,application/json" data-import hidden/></label>
+        <button class="link-btn" data-a="demo">${icon('eye')} peek at a demo</button>
+      </div>
+    </div>`;
+  overlays.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+}
+
+function showEnvelope(cal) {
+  return new Promise((resolve) => {
+    const el = document.createElement('div');
+    el.className = 'envelope-intro layer';
+    el.innerHTML = `
+      <div class="ei-inner">
+        <div class="ei-env">
+          <div class="ei-back"></div>
+          <div class="ei-letter"><p class="ei-small">a calendar for</p><p class="ei-name">${esc(cal.to || 'you')}</p><p class="ei-small">${cal.from ? `with love, ${esc(cal.from)}` : 'with love'}</p></div>
+          <div class="ei-front"></div>
+          <div class="ei-flap"></div>
+          <div class="ei-seal">${icon('heart')}</div>
+        </div>
+        <p class="ei-msg">Something magical arrived for you</p>
+        <button class="btn primary big" data-ei>${icon('sparkle')} open it</button>
+      </div>`;
+    overlays.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+    $('[data-ei]', el).addEventListener('click', async () => {
+      sound.unlock();
+      el.classList.add('opening');
+      vibrate(15);
+      await wait(reduceMotion ? 0 : 900);
+      const b = $('.ei-env', el).getBoundingClientRect();
+      fx.burst(b.left + b.width / 2, b.top + b.height / 3, { confetti: 140, sparks: 40 });
+      sound.open();
+      await wait(reduceMotion ? 0 : 1000);
+      el.classList.remove('show'); el.classList.add('hide');
+      setTimeout(() => el.remove(), 600);
+      resolve();
+    });
+  });
+}
+
+async function receive(cal) {
+  normalise(cal);
+  const id = cal.id + '-r';
+  const existing = await db.get('calendars', id);
+  const rec = { ...cal, id, role: 'received', opened: existing ? existing.opened : [], received: Date.now() };
+  // keep redeemed coupons from earlier copy
+  if (existing) for (const [d, day] of Object.entries(rec.days)) for (const it of day.items) {
+    const old = (existing.days[d]?.items || []).find((o) => o.id === it.id);
+    if (old && old.redeemed) it.redeemed = true;
+  }
+  await db.put('calendars', rec);
+  await setActive(rec);
+  closeLayer('.welcome');
+  closeLayer('.sheet-wrap');
+  await showEnvelope(rec);
+  state.firstRender = true;
+  renderMain();
+}
+
+// ---------------------------------------------------------------- demo
+async function demoPhoto() {
+  const c = document.createElement('canvas');
+  c.width = 900; c.height = 700;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 900, 700);
+  grd.addColorStop(0, '#1b2a6b'); grd.addColorStop(1, '#c2426b');
+  g.fillStyle = grd; g.fillRect(0, 0, 900, 700);
+  for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.8})`; g.beginPath(); g.arc(Math.random() * 900, Math.random() * 700, Math.random() * 4, 0, 7); g.fill(); }
+  g.fillStyle = '#fff'; g.font = 'italic 700 96px Fraunces, Georgia, serif'; g.textAlign = 'center';
+  g.fillText('you + me', 450, 340);
+  g.font = '400 40px Outfit, sans-serif'; g.fillText('december, always', 450, 420);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
+  return media.save(blob);
+}
+async function createDemo() {
+  const cal = newCalendar({ title: 'Twenty-Five Days of Us', to: 'Sam', from: 'Alex' });
+  cal.lock = false;
+  const put = (d, it) => cal.days[d].items.push({ id: uid(), ...it });
+  put(1, { type: 'note', text: 'Welcome to December! Every day until Christmas there is a little something hiding in this tree, just for you. Ready? ✨' });
+  put(2, { type: 'coupon', title: 'One breakfast in bed', details: 'Pancakes, berries and the good coffee.', expires: 'any lazy Sunday' });
+  put(3, { type: 'song', url: 'https://www.youtube.com/watch?v=yXQViqx6GMY', title: 'All I Want for Christmas Is You', artist: 'Mariah Carey', why: 'Because it is impossible not to dance to it.' });
+  put(4, { type: 'photo', mediaId: await demoPhoto(), caption: 'my favourite view' });
+  put(5, { type: 'giftcard', brand: 'Cozy Books', amount: '$40', code: 'DEMO-7XQ2-XMAS', message: 'For a new story to curl up with.' });
+  put(6, { type: 'link', url: 'https://en.wikipedia.org/wiki/Advent_calendar', title: 'The history of advent calendars', note: 'A little nerdy fun for you.' });
+  put(7, { type: 'note', text: 'Three things I love about you:\n1. Your laugh at your own jokes\n2. How you hum while cooking\n3. Everything else' });
+  put(8, { type: 'coupon', title: 'A movie night, your pick', details: 'Blankets, popcorn and zero complaints from me.' });
+  put(24, { type: 'note', text: 'Christmas Eve. Thank you for every single day of this year. Tomorrow, the big present ♥' });
+  put(25, { type: 'coupon', title: 'A weekend getaway', details: 'Pack a bag, I have planned everything.' });
+  await db.put('calendars', cal);
+  await setActive(cal);
+  state.mode = 'view';
+  closeLayer('.welcome'); closeLayer('.sheet-wrap');
+  state.firstRender = true;
+  renderMain();
+  toast('A demo calendar for you: tap any ornament!', 'sparkle', 3500);
+}
+
+// ---------------------------------------------------------------- events
+document.addEventListener('click', async (e) => {
+  const day = e.target.closest('.bauble, .present');
+  if (day && !e.target.closest('.layer')) { onDayTap(+day.dataset.day, day); return; }
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  const a = b.dataset.a;
+  sound.unlock();
+  switch (a) {
+    case 'sound': {
+      const on = await sound.toggle();
+      b.classList.toggle('on', on);
+      b.innerHTML = `${icon(on ? 'sound' : 'mute')}<span>${on ? 'music on' : 'music off'}</span>`;
+      if (on) sound.jingle();
+      break;
+    }
+    case 'scene': {
+      const cur = SCENES.findIndex((s) => s.id === document.body.dataset.scene);
+      const nx = SCENES[(cur + 1) % SCENES.length];
+      setScene(nx.id);
+      b.innerHTML = `${icon(nx.icon)}<span>${nx.label}</span>`;
+      sound.tap();
+      break;
+    }
+    case 'mode': {
+      const v = b.dataset.v;
+      closeLayer('.sheet-wrap');
+      if (v === state.mode) break;
+      state.mode = v;
+      state.peek = new Set();
+      localStorage.setItem('advent.mode.' + state.cal.id, v);
+      sound.jingle();
+      const seg = $('.seg');
+      if (seg) { $$('button', seg).forEach((x) => x.classList.toggle('active', x.dataset.v === v)); }
+      document.body.classList.toggle('is-view', v === 'view');
+      document.body.classList.toggle('is-edit', v !== 'view');
+      refreshOrnaments();
+      const hint = $('.hint');
+      if (hint) hint.textContent = v === 'view' ? 'Preview: this is what they will see. Tap an ornament to open it.' : 'Tap any ornament to fill it with something special.';
+      const ring = $('.ring small'); if (ring) ring.textContent = v === 'view' ? 'opened' : 'filled';
+      toast(v === 'view' ? 'Preview mode: you’re seeing it as they will' : 'Create mode: tap ornaments to fill them', v === 'view' ? 'eye' : 'edit', 2200);
+      break;
+    }
+    case 'share': openShare(); break;
+    case 'settings': openSettings(); break;
+    case 'library': openLibrary(); break;
+    case 'close-sheet': closeLayer('.sheet-wrap'); break;
+    case 'close-reveal': closeLayer('.reveal'); break;
+    case 'reveal-go': {
+      const d = +b.dataset.day;
+      if (d) {
+        sound.tap();
+        if (state.mode === 'view' && !isOpened(d)) { await markOpened(d); refreshOrnaments(); fx.sparkle(window.innerWidth / 2, window.innerHeight * 0.2, 24); sound.open(); }
+        openReveal(d);
+      }
+      break;
+    }
+    case 'ed-prev': gotoEditorDay(state.editorDay - 1); break;
+    case 'ed-next': gotoEditorDay(state.editorDay + 1); break;
+    case 'ed-preview': {
+      const d = state.editorDay;
+      closeLayer('.sheet-wrap');
+      await wait(250);
+      const el = $(`.ornaments [data-day="${d}"]`);
+      if (el) playOpening(d, el); else openReveal(d);
+      break;
+    }
+    case 'add':
+      if (state.form && state.form.type === b.dataset.type && state.form.index == null) state.form = null;
+      else state.form = { type: b.dataset.type, item: null, index: null };
+      sound.tap();
+      renderForm($('.sheet-wrap.editor'));
+      break;
+    case 'form-cancel':
+      if (state.form && state.form.previewUrl && !state.form.sharedPreview) URL.revokeObjectURL(state.form.previewUrl);
+      state.form = null;
+      renderForm($('.sheet-wrap.editor'));
+      break;
+    case 'it-edit': {
+      const i = +b.dataset.i;
+      const it = itemsOf(state.editorDay)[i];
+      state.form = { type: it.type, item: { ...it }, index: i, previewUrl: it.mediaId ? await media.url(it.mediaId) : null };
+      // previewUrl from cache must not be revoked; mark as shared
+      state.form.sharedPreview = true;
+      renderForm($('.sheet-wrap.editor'));
+      break;
+    }
+    case 'it-up': {
+      const i = +b.dataset.i, list = itemsOf(state.editorDay);
+      [list[i - 1], list[i]] = [list[i], list[i - 1]];
+      await save(); renderEditorBody();
+      break;
+    }
+    case 'it-del': {
+      const i = +b.dataset.i, list = itemsOf(state.editorDay);
+      if (!confirm(`Remove this ${TYPES[list[i].type].label}?`)) break;
+      const [it] = list.splice(i, 1);
+      if (it.mediaId) media.remove(it.mediaId);
+      await save(); renderEditorBody(); refreshOrnaments();
+      toast('Removed', 'trash', 1500);
+      break;
+    }
+    case 'record': {
+      const blob = await openRecorder(b.dataset.kind);
+      if (blob) await setFormBlob(blob);
+      break;
+    }
+    case 'vplay': {
+      const card = b.closest('.voice-card'), au = $('audio', card);
+      if (au.paused) {
+        $$('.reveal audio, .reveal video').forEach((m) => m !== au && m.pause());
+        au.play();
+        card.classList.add('playing'); b.innerHTML = icon('pause');
+        au.onended = au.onpause = () => { card.classList.remove('playing'); b.innerHTML = icon('play'); };
+      } else au.pause();
+      break;
+    }
+    case 'vinyl': {
+      const row = b.closest('.vinyl-row'), au = $('audio', row);
+      if (au.paused) {
+        $$('.reveal audio, .reveal video').forEach((m) => m !== au && m.pause());
+        au.play(); row.classList.add('playing'); b.innerHTML = `${icon('pause')} pause`;
+        au.onended = au.onpause = () => { row.classList.remove('playing'); b.innerHTML = `${icon('play')} play`; };
+      } else au.pause();
+      break;
+    }
+    case 'copy':
+      try { await navigator.clipboard.writeText(b.dataset.copy); toast('Code copied', 'copy', 1600); }
+      catch { toast(b.dataset.copy, 'copy', 5000); }
+      break;
+    case 'redeem': {
+      const ticket = b.closest('.ticket');
+      if (ticket.classList.contains('redeemed')) break;
+      const id = b.dataset.id;
+      for (const day of Object.values(state.cal.days)) for (const it of day.items) if (it.id === id) it.redeemed = true;
+      await save();
+      ticket.classList.add('redeemed', 'stamping');
+      b.textContent = 'redeemed';
+      vibrate([10, 40, 30]);
+      sound.open();
+      const r = ticket.getBoundingClientRect();
+      fx.burst(r.left + r.width / 2, r.top + r.height / 2, { confetti: 60, sparks: 20, ring: false });
+      break;
+    }
+    case 'snow': {
+      localStorage.setItem('advent.snow', b.dataset.v);
+      fx.setSnow(+b.dataset.v);
+      $$('[data-a="snow"]').forEach((x) => x.classList.toggle('active', x === b));
+      break;
+    }
+    case 'backup': {
+      const file = await share.makeGiftFile(state.cal);
+      await share.shareOrDownload(file, 'Advent calendar backup');
+      break;
+    }
+    case 'reset-opened':
+      state.cal.opened = [];
+      await save(); closeLayer('.sheet-wrap'); refreshOrnaments();
+      toast('All ornaments are closed again', 'flip');
+      break;
+    case 'delete-cal': {
+      if (!confirm(`Delete “${state.cal.title}”? This can’t be undone.`)) break;
+      for (const day of Object.values(state.cal.days)) for (const it of day.items) if (it.mediaId) await media.remove(it.mediaId);
+      await db.del('calendars', state.cal.id);
+      closeLayer('.sheet-wrap');
+      const rest = await db.all('calendars');
+      if (rest.length) { await setActive(rest[0]); state.firstRender = true; renderMain(); }
+      else { localStorage.removeItem('advent.active'); state.cal = null; showWelcome(); }
+      toast('Calendar deleted', 'trash');
+      break;
+    }
+    case 'send-file': {
+      if (!filledCount()) { toast('Fill at least one ornament first', 'gift'); break; }
+      b.classList.add('busy');
+      try {
+        const file = await share.makeGiftFile(state.cal);
+        const res = await share.shareOrDownload(file, `${state.cal.to ? state.cal.to + ', ' : ''}I made you an advent calendar! Open ${location.origin}${location.pathname} and choose “I received a gift file”.`);
+        if (res === 'downloaded') toast('Gift file saved. Send it to them, then they choose “I received a gift file”.', 'download', 5000);
+        if (res === 'shared') toast('Sent with love ♥', 'heart');
+      } catch (err) { console.error(err); toast('Could not create the file', 'x'); }
+      b.classList.remove('busy');
+      break;
+    }
+    case 'send-link': {
+      if (!filledCount()) { toast('Fill at least one ornament first', 'gift'); break; }
+      const url = await share.makeLink(state.cal);
+      if (url.length > 60000) { toast('Too much to fit in a link. Please use the gift file instead.', 'x', 4000); break; }
+      const res = await share.shareLink(url, `${state.cal.to ? state.cal.to + ', ' : ''}I made you an advent calendar ✨`);
+      if (res === 'copied') toast('Magic link copied. Paste it to them ♥', 'copy', 3200);
+      if (res === 'failed') prompt('Copy this link:', url);
+      break;
+    }
+    case 'switch': {
+      const c = await db.get('calendars', b.dataset.id);
+      if (c) { await setActive(c); closeLayer('.sheet-wrap'); state.firstRender = true; renderMain(); }
+      break;
+    }
+    case 'new-cal': {
+      closeLayer('.sheet-wrap');
+      showWelcome();
+      break;
+    }
+    case 'demo': await createDemo(); break;
+  }
+});
+
+document.addEventListener('submit', async (e) => {
+  const form = e.target;
+  e.preventDefault();
+  if (form.matches('[data-form]')) return submitForm(form);
+  if (form.matches('[data-welcome]')) {
+    sound.unlock();
+    const d = Object.fromEntries(new FormData(form).entries());
+    const cal = newCalendar({ title: d.title.trim(), to: d.to.trim(), from: d.from.trim() });
+    await db.put('calendars', cal);
+    await setActive(cal);
+    state.mode = 'edit';
+    const w = $('.welcome');
+    w.classList.add('leaving');
+    fx.burst(window.innerWidth / 2, window.innerHeight / 2, { confetti: 90, sparks: 30 });
+    sound.open();
+    await wait(reduceMotion ? 0 : 500);
+    closeLayer('.welcome');
+    state.firstRender = true;
+    renderMain();
+    setTimeout(() => toast('Tap any ornament to start filling it ✦', 'sparkle', 3500), 1200);
+    return;
+  }
+  if (form.matches('[data-settings]')) {
+    const d = Object.fromEntries(new FormData(form).entries());
+    Object.assign(state.cal, { title: d.title.trim() || 'Our December', to: d.to.trim(), from: d.from.trim(), year: +d.year, lock: !!d.lock, order: d.shuffle ? 'shuffled' : 'ordered' });
+    await save();
+    closeLayer('.sheet-wrap');
+    renderMain();
+    toast('Saved ✦', 'check', 1500);
+  }
+});
+
+document.addEventListener('change', async (e) => {
+  const inp = e.target;
+  if (inp.matches('[data-pick]')) {
+    const f = inp.files && inp.files[0];
+    if (f) await setFormBlob(f);
+  }
+  if (inp.matches('[data-import]')) {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    try {
+      toast('Unwrapping…', 'gift', 1500);
+      const cal = await share.readGiftFile(f);
+      await receive(cal);
+    } catch (err) { toast(err.message || 'Could not open that file', 'x', 4000); }
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if ($('.reveal', overlays)) closeLayer('.reveal');
+    else if ($('.sheet-wrap', overlays)) closeLayer('.sheet-wrap');
+  }
+  if ($('.sheet-wrap.editor') && !e.target.closest('input, textarea, select')) {
+    if (e.key === 'ArrowLeft') gotoEditorDay(state.editorDay - 1);
+    if (e.key === 'ArrowRight') gotoEditorDay(state.editorDay + 1);
+  }
+});
+
+// ---------------------------------------------------------------- boot
+async function boot() {
+  document.body.dataset.scene = localStorage.getItem('advent.scene') || 'midnight';
+  fx.start();
+  fx.setSnow(+(localStorage.getItem('advent.snow') || 1));
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  if (/[#&]c=/.test(location.hash)) {
+    try {
+      const cal = await share.readLink(location.hash);
+      history.replaceState(null, '', location.pathname + location.search);
+      if (cal) { await receive(cal); return; }
+    } catch (err) {
+      console.error(err);
+      toast(err.message && err.message.includes('browser') ? err.message : 'That link seems to be broken', 'x', 4000);
+    }
+  }
+  const id = localStorage.getItem('advent.active');
+  let cal = id && (await db.get('calendars', id));
+  if (!cal) cal = (await db.all('calendars'))[0];
+  if (!cal) return showWelcome();
+  await setActive(cal);
+  renderMain();
+}
+
+// refresh countdown/locks when the day changes or app is resumed
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.cal && !$('.layer', overlays)) {
+    const cd = $('.countdown');
+    if (cd) cd.innerHTML = `${icon('sparkle')}${countdownText()}`;
+    refreshOrnaments();
+  }
+});
+
+boot();
