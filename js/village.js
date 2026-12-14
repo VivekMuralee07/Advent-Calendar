@@ -57,7 +57,7 @@ function roofSVG(day, chimney, wide = false) {
 }
 
 function doorLeaf(extra = '', deco = '') {
-  return `<span class="door ${extra}"><span class="deco ${deco}"></span><span class="knob"></span><span class="padlock"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none"/></svg></span></span>`;
+  return `<span class="door ${extra}"><span class="door-back"></span><span class="deco ${deco}"></span><span class="knob"></span><span class="padlock"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none"/></svg></span></span>`;
 }
 
 function house({ day, idx, row, col, cls, badge, label, num }) {
