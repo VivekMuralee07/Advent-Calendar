@@ -432,8 +432,13 @@ async function playDoorOpening(day, el) {
   // swing open, light pours out
   sound.open();
   vibrate([15, 30, 40]);
-  const swings = leaves.map((l) => l.animate([{ transform: 'rotateY(0)' }, { transform: `rotateY(${-108 * dir(l)}deg)` }],
-    { duration: 950, easing: 'cubic-bezier(.2,.75,.25,1)', fill: 'forwards' }));
+  // the door swings out towards the street, overshoots a touch and settles against the wall
+  const swings = leaves.map((l) => l.animate([
+    { transform: 'rotateY(0)' },
+    { transform: `rotateY(${-123 * dir(l)}deg)`, offset: 0.7 },
+    { transform: `rotateY(${-112 * dir(l)}deg)`, offset: 0.87 },
+    { transform: `rotateY(${-115 * dir(l)}deg)` },
+  ], { duration: 1050, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'forwards' }));
   fx.burst(cx, cy, { confetti: 60, sparks: 30 });
   const portal = document.createElement('div');
   portal.className = 'portal';
