@@ -1388,7 +1388,15 @@ async function boot() {
   document.body.dataset.scene = localStorage.getItem('advent.scene') || 'midnight';
   fx.start();
   fx.setSnow(+(localStorage.getItem('advent.snow') || 1));
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    // when a new version takes over an already-controlled page, reload once to pick it up
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded && !$('.layer', overlays) && !$('.recorder', overlays)) { reloaded = true; location.reload(); }
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
+  }
 
   const linkId = new URLSearchParams(location.search).get('c');
   if (linkId) {
