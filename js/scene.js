@@ -1,7 +1,7 @@
 // Ambient canvases: twinkling stars + shooting stars, depth snowfall, and a
 // particle FX layer for bursts, confetti and sparkles.
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const DPR = Math.min(window.devicePixelRatio || 1, 2);
+const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
 
 function fit(canvas) {
   const w = window.innerWidth, h = window.innerHeight;
@@ -33,11 +33,11 @@ const glowSprite = sprite(64, 'rgba(255,236,170,1)', 'rgba(255,200,90,0)');
 
 let snowCtx, starCtx, fxCtx, W = 0, H = 0;
 let flakes = [], stars = [], shooting = [], particles = [];
-let wind = 0, t = 0, running = true, snowAmount = 1;
+let wind = 0, t = 0, running = true, snowAmount = 1, covered = false, frame = 0;
 let pointerX = 0.5;
 
 function makeFlakes() {
-  const n = Math.round(Math.min(240, (W * H) / 7000) * (reduce ? 0.35 : 1) * snowAmount);
+  const n = Math.round(Math.min(150, (W * H) / 9000) * (reduce ? 0.35 : 1) * snowAmount);
   flakes = Array.from({ length: n }, () => newFlake(true));
 }
 function newFlake(anywhere) {
@@ -54,7 +54,7 @@ function newFlake(anywhere) {
   };
 }
 function makeStars() {
-  const n = Math.round(Math.min(220, (W * H) / 4500));
+  const n = Math.round(Math.min(140, (W * H) / 6000));
   stars = Array.from({ length: n }, () => ({
     x: Math.random() * W,
     y: Math.random() * H * 0.62,
@@ -130,9 +130,10 @@ function drawSnow() {
 // ---------- particles ----------
 const CONFETTI = ['#dcb57e', '#f3e2bf', '#8a2c35', '#b0643c', '#fff6e8', '#c99a55', '#6e1f29'];
 
+let fxDirty = false;
 function drawFx() {
-  if (!particles.length) { fxCtx.clearRect(0, 0, W, H); return; }
   fxCtx.clearRect(0, 0, W, H);
+  fxDirty = particles.length > 0; // one last clear after the final particle fades
   particles = particles.filter((p) => p.life > 0);
   for (const p of particles) {
     p.vx *= p.drag; p.vy = p.vy * p.drag + p.g;
@@ -209,6 +210,8 @@ export function frost(x, y, n = 18) {
   }
 }
 
+export function setCovered(v) { covered = v; }
+
 export function setSnow(amount) {
   snowAmount = amount;
   makeFlakes();
@@ -217,9 +220,13 @@ export function setSnow(amount) {
 function loop() {
   if (running) {
     t += 1 / 60;
-    drawStars();
-    drawSnow();
-    drawFx();
+    frame++;
+    // the sky sits behind open cards: hold it still so their blur stays cheap
+    if (!covered) {
+      if (frame % 2 === 0) drawStars(); // twinkling reads fine at 30fps
+      drawSnow();
+    }
+    if (particles.length || fxDirty) drawFx();
   }
   requestAnimationFrame(loop);
 }
