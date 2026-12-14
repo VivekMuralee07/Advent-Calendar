@@ -1,29 +1,13 @@
 // Stores and serves shared calendars as JSON in Vercel Blob.
-//   GET  /api/calendar?id=ID            -> the calendar (public, read-only)
-//   POST /api/calendar {calendar}        -> creates a link, returns {id, key}
-//   POST /api/calendar {id, key, calendar} -> updates an existing link
-import { put, head } from '@vercel/blob';
-import crypto from 'node:crypto';
+//   GET  /api/calendar?id=ID                  -> the calendar as the recipient may see it:
+//                                                doors whose date has not begun yet come back empty
+//   GET  /api/calendar?id=ID  (x-edit-key: K) -> the whole calendar, for the creator's other devices
+//   POST /api/calendar {calendar}             -> creates a link, returns {id, key}
+//   POST /api/calendar {id, key, calendar}    -> updates an existing link (and deletes media it no longer uses)
+import { del } from '@vercel/blob';
+import { ID_RE, MEDIA_HOST, hash, rand, loadCalendar, saveCalendar, readJson, doorISO, earliestToday, mediaUrls } from './_lib.js';
 
-const ID_RE = /^[A-Za-z0-9_-]{16,40}$/;
 const MAX_JSON = 2 * 1024 * 1024;
-const MEDIA_HOST = /\.public\.blob\.vercel-storage\.com$/;
-
-const pathFor = (id) => `calendars/${id}.json`;
-const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
-const rand = (n) => crypto.randomBytes(n).toString('base64url');
-
-async function load(id) {
-  try {
-    const meta = await head(pathFor(id));
-    const r = await fetch(`${meta.url}?t=${Date.now()}`, { cache: 'no-store' });
-    if (!r.ok) return null;
-    return await r.json();
-  } catch {
-    return null;
-  }
-}
-
 const str = (v, max = 4000) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 
 // Whitelist the calendar shape so nothing unexpected is stored or served.
@@ -56,16 +40,32 @@ function clean(cal) {
     lock: cal.lock !== false,
     order: cal.order === 'ordered' ? 'ordered' : 'shuffled',
     layout: cal.layout === 'tree' ? 'tree' : 'doors',
+    updated: Number.isFinite(cal.updated) ? cal.updated : Date.now(),
     days,
   };
 }
 
-async function readJson(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  const chunks = [];
-  let size = 0;
-  for await (const c of req) { size += c.length; if (size > MAX_JSON) throw new Error('Too large'); chunks.push(c); }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+// What the recipient receives: future doors are sent empty, so their contents
+// cannot be peeked at before the day arrives.
+function forRecipient(cal) {
+  if (cal.lock === false) return { ...cal, withheld: [] };
+  const today = earliestToday();
+  const days = {}, withheld = [];
+  for (const [k, day] of Object.entries(cal.days)) {
+    if (doorISO(cal, +k) > today) { days[k] = { items: [] }; if (day.items && day.items.length) withheld.push(+k); }
+    else days[k] = day;
+  }
+  return { ...cal, days, withheld };
+}
+
+// Remove uploaded photos / videos / voice notes that the new version no longer uses.
+async function deleteUnused(before, after) {
+  const keep = mediaUrls(after);
+  const gone = [...mediaUrls(before)].filter((u) => {
+    if (keep.has(u)) return false;
+    try { const x = new URL(u); return MEDIA_HOST.test(x.hostname) && x.pathname.startsWith('/media/'); } catch { return false; }
+  });
+  if (gone.length) await del(gone).catch(() => {});
 }
 
 export default async function handler(req, res) {
@@ -74,18 +74,21 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const id = String(req.query.id || '');
       if (!ID_RE.test(id)) return res.status(400).json({ error: 'Bad id' });
-      const data = await load(id);
+      const data = await loadCalendar(id);
       if (!data) return res.status(404).json({ error: 'Not found' });
+      const key = req.headers['x-edit-key'];
+      const owner = !!key && data.keyHash === hash(key);
+      if (key && !owner) return res.status(403).json({ error: 'Not allowed' });
       delete data.keyHash;
-      return res.status(200).json(data);
+      return res.status(200).json(owner ? data : forRecipient(data));
     }
     if (req.method === 'POST') {
-      const body = await readJson(req);
+      const body = await readJson(req, MAX_JSON);
       const calendar = clean(body.calendar);
-      let id = body.id, key = body.key;
+      let id = body.id, key = body.key, existing = null;
       if (id) {
         if (!ID_RE.test(String(id))) return res.status(400).json({ error: 'Bad id' });
-        const existing = await load(id);
+        existing = await loadCalendar(id);
         if (!existing || existing.keyHash !== hash(key)) return res.status(403).json({ error: 'Not allowed to update this calendar' });
       } else {
         id = rand(12);
@@ -93,8 +96,9 @@ export default async function handler(req, res) {
       }
       const json = JSON.stringify({ ...calendar, keyHash: hash(key), savedAt: new Date().toISOString() });
       if (json.length > MAX_JSON) return res.status(413).json({ error: 'Calendar too large' });
-      await put(pathFor(id), json, { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 60 });
-      return res.status(200).json({ id, key });
+      await saveCalendar(id, json);
+      if (existing) await deleteUnused(existing, calendar);
+      return res.status(200).json({ id, key, updated: calendar.updated });
     }
     return res.status(405).json({ error: 'Method not allowed' });
   } catch (err) {

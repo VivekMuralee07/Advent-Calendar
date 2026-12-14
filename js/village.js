@@ -63,7 +63,7 @@ function doorLeaf(extra = '', inner = '') {
 }
 
 // every house has a pair of doors that open outwards
-function pair(deco) {
+export function pair(deco) {
   if (deco === 'wreath' || deco === 'swag') {
     return doorLeaf('l', `<span class="span"><span class="deco ${deco}"></span></span>`) + doorLeaf('r');
   }

@@ -5,7 +5,7 @@ import * as share from './share.js';
 import { openRecorder, canRecord } from './recorder.js';
 import { icon } from './icons.js';
 import { treeSVG, STAR_SVG, SLOTS, PRESENT, seededShuffle } from './tree.js';
-import { villageHTML, villageCols } from './village.js';
+import { villageHTML, villageCols, pair as doorPair } from './village.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,6 +193,7 @@ async function runSync(cal) {
     try {
       const res = await share.publish(cal);
       cal.share = { id: res.id, key: res.key };
+      if (res.updated) cal.syncedAt = Math.max(cal.syncedAt || 0, res.updated);
       await db.put('calendars', cal);
       toast('Saved to your shared link', 'check', 1800);
     } catch (err) {
@@ -207,6 +208,8 @@ async function runSync(cal) {
 async function setActive(cal) {
   state.cal = normalise(cal);
   localStorage.setItem('advent.active', cal.id);
+  const want = cal.role === 'received' && cal.shareId ? `?c=${cal.shareId}` : '';
+  if (location.search !== want && (want || /[?&]c=/.test(location.search))) history.replaceState(null, '', location.pathname + want);
   state.mode = cal.role === 'mine' ? (localStorage.getItem('advent.mode.' + cal.id) || 'edit') : 'view';
   state.previewOpened = new Set();
   state.peek = new Set();
@@ -214,7 +217,80 @@ async function setActive(cal) {
 const isOpened = (d) => (state.cal.role === 'mine' ? state.previewOpened.has(d) : state.cal.opened.includes(d));
 async function markOpened(d) {
   if (state.cal.role === 'mine') { state.previewOpened.add(d); return; }
-  if (!state.cal.opened.includes(d)) { state.cal.opened.push(d); await save(); }
+  if (!state.cal.opened.includes(d)) {
+    state.cal.opened.push(d);
+    state.cal.unreported = [...(state.cal.unreported || []), d];
+    await save();
+    reportOpens();
+  }
+}
+// tell the creator which doors were opened (retried later when offline)
+async function reportOpens(c = state.cal) {
+  if (!c || c.role !== 'received' || !c.shareId || !(c.unreported || []).length || !navigator.onLine) return;
+  for (const d of [...c.unreported]) {
+    try { await share.postActivity(c.shareId, { day: d, open: true }); }
+    catch (e) { if (!/locked|Bad day|Not found/.test(e.message)) break; }
+    c.unreported = c.unreported.filter((x) => x !== d);
+  }
+  await db.put('calendars', c);
+}
+const fmtWhen = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+// ---------------------------------------------------------------- creator: other devices + activity
+// Take a newer version saved from another device, keeping local copies of media we already have.
+function mergeRemote(local, remote) {
+  const mine = new Map();
+  for (const day of Object.values(local.days || {})) for (const it of day.items || []) mine.set(it.id, it);
+  const kept = new Set();
+  for (const k of ['title', 'to', 'from', 'count', 'start', 'lock', 'order', 'layout']) if (remote[k] !== undefined) local[k] = remote[k];
+  for (const [d, day] of Object.entries(remote.days || {})) {
+    local.days[d] = { items: (day.items || []).map((it) => {
+      const o = mine.get(it.id);
+      if (o && o.mediaId && o.remote && o.remote.src === it.src) { kept.add(o.mediaId); const n = { ...it, mediaId: o.mediaId, remote: o.remote }; delete n.src; delete n.mime; return n; }
+      return { ...it };
+    }) };
+  }
+  for (const o of mine.values()) if (o.mediaId && !kept.has(o.mediaId) && !Object.values(local.days).some((day) => day.items.some((i) => i.mediaId === o.mediaId))) media.remove(o.mediaId);
+  local.updated = local.syncedAt = remote.updated;
+  return normalise(local);
+}
+let ownerSyncing = false;
+async function syncOwner() {
+  const c = state.cal;
+  if (!c || c.role !== 'mine' || !c.share || !navigator.onLine || ownerSyncing) return;
+  ownerSyncing = true;
+  try {
+    const remote = await share.fetchShared(c.share.id, c.share.key);
+    const dirty = (c.updated || 0) > (c.syncedAt || 0);
+    if (remote.updated && remote.updated > (c.syncedAt || 0) && !dirty && !syncing) {
+      mergeRemote(c, remote);
+      await db.put('calendars', c);
+      if (state.cal === c && !$('.layer, .dz', overlays)) { state.firstRender = false; renderMain(); }
+      toast('Updated with your edits from another device', 'check', 2600);
+    } else if (dirty && !syncing) queueSync(c);
+  } catch (err) { console.warn(err); }
+  try {
+    const act = await share.fetchActivity(c.share.id, c.share.key);
+    const first = !c.activitySeen;
+    const seen = c.activitySeen || {};
+    const news = [];
+    for (const [d, a] of Object.entries(act)) {
+      const sig = `${a.openedAt || ''}|${a.heart ? 1 : 0}|${a.reply || ''}`;
+      if (seen[d] !== sig) { news.push({ d: +d, a, old: seen[d] || '' }); seen[d] = sig; }
+    }
+    c.activity = act; c.activitySeen = seen;
+    await db.put('calendars', c);
+    if (news.length && !first) {
+      const who = c.to || 'They';
+      const reply = news.find((n) => n.a.reply && !n.old.endsWith(`|${n.a.reply}`));
+      const heart = news.find((n) => n.a.heart && !/\|1\|/.test(n.old));
+      const msg = reply ? `${who} replied on ${doorShort(reply.d)}: “${reply.a.reply}”`
+        : heart ? `${who} sent a heart for ${doorShort(heart.d)}`
+        : news.length === 1 ? `${who} opened ${doorShort(news[0].d)}` : `${who} opened ${news.length} doors`;
+      toast(msg, 'heart', 4200);
+    }
+  } catch (err) { console.warn(err); }
+  ownerSyncing = false;
 }
 const itemsOf = (d) => (state.cal.days[d] ||= { items: [] }).items;
 const filledCount = () => doorList().filter((d) => itemsOf(d).length).length;
@@ -290,6 +366,7 @@ function renderMain() {
           <i class="seg-pill"></i>
         </div>
         <button class="dock-btn accent" data-a="share" aria-label="Share">${icon('share')}<span>send</span></button>` : ''}
+      ${!mine && c.shareId && todayMid() <= doorDate(c.count) ? `<button class="dock-btn ${remindOn() ? 'on' : ''}" data-a="remind" aria-label="Morning reminders">${icon('bell')}<span>${remindOn() ? 'reminders on' : 'remind me'}</span></button>` : ''}
       <button class="dock-btn" data-a="settings" aria-label="Settings">${icon('sliders')}<span>settings</span></button>
     </nav>`;
 
@@ -302,6 +379,8 @@ function renderMain() {
 }
 
 const thing = () => (state.cal.layout === 'tree' ? 'ornament' : 'door');
+const remindOn = () => !!(state.cal.shareId && localStorage.getItem('advent.remind.' + state.cal.shareId));
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function hintText() {
   const view = state.mode === 'view';
   if (!view) return `Tap any ${thing()} to fill it with something special.`;
@@ -432,6 +511,11 @@ async function onDayTap(day, el) {
     }
     return;
   }
+  if (state.cal.role === 'received' && (state.cal.withheld || []).includes(day)) {
+    await syncReceived();
+    if ((state.cal.withheld || []).includes(day)) { toast('Connect to the internet to open this door', 'x', 3200); return; }
+    el = $(`#app [data-day="${day}"]`) || el;
+  }
   await playOpening(day, el);
 }
 
@@ -441,51 +525,70 @@ async function playDoorOpening(day, el) {
     await markOpened(day); refreshDay(day);
     return openReveal(day);
   }
+  const startDay = day;
+  // a house brings its own pair of doors; tree ornaments get a plain pair
   const doorway = el.querySelector('.doorway');
-  const leaves = [...doorway.querySelectorAll(':scope > .door')];
+  const src = doorway || el.querySelector('.ball, .box') || el;
+  const leaves = doorway ? [...doorway.querySelectorAll(':scope > .door')] : [];
   const dir = (l) => (l.classList.contains('r') ? -1 : 1);
   const W = window.innerWidth, H = window.innerHeight;
 
-  // a little rattle on the house's doors
   sound.jingle();
   vibrate(10);
   const body = revealItems(day); // load the surprise while the doors rattle
-  await Promise.all(leaves.map((l) => l.animate([
-    { transform: 'rotateY(0)' }, { transform: `rotateY(${-7 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
-    { transform: `rotateY(${-10 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
-  ], { duration: 460, easing: 'ease-in-out' }).finished));
+  if (leaves.length) {
+    await Promise.all(leaves.map((l) => l.animate([
+      { transform: 'rotateY(0)' }, { transform: `rotateY(${-7 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
+      { transform: `rotateY(${-10 * dir(l)}deg)` }, { transform: 'rotateY(0)' },
+    ], { duration: 460, easing: 'ease-in-out' }).finished));
+  } else {
+    await src.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(-8deg)' }, { transform: 'rotate(7deg)' }, { transform: 'rotate(0)' }], { duration: 420, easing: 'ease-in-out' }).finished;
+  }
 
-  // lift the pair of doors out of the house and zoom them up to fill the screen
-  // (laid out at full size so they stay crisp, then scaled down onto the small ones)
-  const r = doorway.getBoundingClientRect();
-  const ratio = r.width / r.height;
+  // zoom the pair of doors up to fill the screen
+  // (laid out at full size so they stay crisp, then scaled down onto the small source)
+  const r = src.getBoundingClientRect();
+  const ratio = doorway ? r.width / r.height : 0.6;
   const fh = Math.min(H * 0.66, (W * 0.74) / ratio), fw = fh * ratio;
   const fl = (W - fw) / 2, ft = (H - fh) / 2 + H * 0.01;
-  const pick = (pre) => [...el.classList].find((c) => c.startsWith(pre)) || '';
+  const pick = (pre, dflt) => (doorway ? [...el.classList].find((c) => c.startsWith(pre)) : '') || dflt;
   const grandDoor = el.classList.contains('grand');
+  const doorColor = doorway ? getComputedStyle(el).getPropertyValue('--door').trim() : '';
   const ov = document.createElement('div');
   ov.className = 'dz';
   ov.innerHTML = `
     <div class="dz-veil"></div>
     <div class="dz-light"></div>
-    <div class="dz-frame doorway ${grandDoor ? 'double grand-door' : ''} ${pick('s-')} ${pick('d-')}" role="button" tabindex="0" aria-label="${doorLong(day)}: tap to open the doors"
-         style="left:${fl}px;top:${ft}px;width:${fw}px;height:${fh}px;perspective:${Math.round(fw * 3.2)}px;--door:${getComputedStyle(el).getPropertyValue('--door').trim()}">
+    <div class="dz-frame doorway ${grandDoor ? 'double grand-door' : ''} ${pick('s-', 's-arch')} ${pick('d-', 'd-burgundy')}" role="button" tabindex="0" aria-label="${doorLong(day)}: tap to open the doors"
+         style="left:${fl}px;top:${ft}px;width:${fw}px;height:${fh}px;perspective:${Math.round(fw * 3.2)}px;${doorColor ? `--door:${doorColor}` : ''}">
       <span class="interior"><span class="glow"></span></span>
-      <div class="dz-content">${revealHeader(day)}<div class="rv-list">${await body}</div></div>
-      ${leaves.map((l) => l.outerHTML).join('')}
+      <div class="dz-content">${await contentHTML(day, body)}</div>
+      ${doorway ? leaves.map((l) => l.outerHTML).join('') : doorPair('window')}
       ${grandDoor ? '<span class="big-wreath"></span>' : ''}
     </div>
-    <button class="icon-btn dz-close" aria-label="Back to the village" style="top:${Math.max(ft - 54, 10)}px">${icon('x')}</button>
-    <p class="dz-hint" style="top:${ft + fh + 14}px">tap the doors to open</p>`;
+    <button class="icon-btn dz-close" aria-label="Back" style="top:${Math.max(ft - 54, 10)}px">${icon('x')}</button>
+    <div class="dz-bottom" style="top:${ft + fh + 8}px">
+      <button class="icon-btn dz-nav prev" aria-label="Previous day" hidden>${icon('left')}</button>
+      <p class="dz-hint">tap the doors to open</p>
+      <button class="icon-btn dz-nav next" aria-label="Next day" hidden>${icon('right')}</button>
+    </div>`;
   overlays.appendChild(ov);
   const frame = $('.dz-frame', ov), content = $('.dz-content', ov), hint = $('.dz-hint', ov);
+  const prevBtn = $('.dz-nav.prev', ov), nextBtn = $('.dz-nav.next', ov);
   const big = [...frame.querySelectorAll(':scope > .door')];
   el.classList.add('zooming');
   $('.dz-veil', ov).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, easing: 'ease-out', fill: 'forwards' });
   sound.whoosh();
-  const zoom = (from, to, ms) => frame.animate([{ transform: from }, { transform: to }], { duration: ms, easing: 'cubic-bezier(.65,0,.25,1)', fill: 'forwards' }).finished;
-  const small = () => { const q = doorway.getBoundingClientRect(); return `translate(${q.left - fl}px, ${q.top - ft}px) scale(${q.width / fw})`; };
-  await zoom(small(), 'translate(0, 0) scale(1)', 720);
+  const zoom = (from, to, ms, extra = {}) => frame.animate([{ transform: from, ...extra.from }, { transform: to, ...extra.to }], { duration: ms, easing: 'cubic-bezier(.65,0,.25,1)', fill: 'forwards' }).finished;
+  // the small source on screen (centred, scaled to its width)
+  const small = () => {
+    const q = src.getBoundingClientRect();
+    if (!q.width) return 'translate(0, 40px) scale(.2)';
+    const k = Math.max(q.width / fw, 0.06);
+    return `translate(${q.left + q.width / 2 - (fw * k) / 2 - fl}px, ${q.top + q.height / 2 - (fh * k) / 2 - ft}px) scale(${k})`;
+  };
+  const fade = doorway ? {} : { from: { opacity: 0 }, to: { opacity: 1 } };
+  await zoom(small(), 'translate(0, 0) scale(1)', 720, fade);
   wireReveal(content, day);
   ov.classList.add('live');
   $$('.dz-close, .dz-hint', ov).forEach((x) => x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, fill: 'forwards' }));
@@ -494,6 +597,35 @@ async function playDoorOpening(day, el) {
   let st = 'closed', swing = [], finish;
   const done = new Promise((res) => { finish = res; });
   const say = (t) => { hint.textContent = t; hint.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400 }); };
+
+  // days you can step to from inside the doorway: ones already opened (any day while creating)
+  const navDays = () => doorList().filter((d) => d === day || state.mode === 'edit' || isOpened(d));
+  function updateNav() {
+    const list = navDays(), k = list.indexOf(day);
+    const p = k > 0 ? list[k - 1] : null, n = k >= 0 && k < list.length - 1 ? list[k + 1] : null;
+    prevBtn.hidden = !p; nextBtn.hidden = !n;
+    prevBtn._d = p; nextBtn._d = n;
+    if (p) prevBtn.setAttribute('aria-label', `Go to ${doorLong(p)}`);
+    if (n) nextBtn.setAttribute('aria-label', `Go to ${doorLong(n)}`);
+  }
+  async function go(nd) {
+    if (st !== 'open' || !nd) return;
+    st = 'busy';
+    const sign = nd > day ? 1 : -1;
+    $$('video, audio', content).forEach((m) => m.pause());
+    sound.duck(false);
+    sound.tap();
+    const html = contentHTML(nd);
+    await content.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-24 * sign}px)` }], { duration: 200, easing: 'ease-in', fill: 'forwards' }).finished;
+    day = nd;
+    content.innerHTML = await html;
+    content.scrollTop = 0;
+    wireReveal(content, day);
+    frame.setAttribute('aria-label', `${doorLong(day)}: tap a door to close`);
+    await content.animate([{ opacity: 0, transform: `translateX(${24 * sign}px)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out', fill: 'forwards' }).finished;
+    updateNav();
+    st = 'open';
+  }
 
   async function openDoors() {
     st = 'busy';
@@ -514,6 +646,8 @@ async function playDoorOpening(day, el) {
     frame.setAttribute('aria-label', `${doorLong(day)}: tap a door to close`);
     await Promise.all(swing.map((a) => a.finished));
     say('tap a door to close');
+    updateNav();
+    $$('.dz-nav:not([hidden])', ov).forEach((x) => x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400 }));
     st = 'open';
   }
   async function closeDoors() {
@@ -521,6 +655,7 @@ async function playDoorOpening(day, el) {
     $$('video, audio', content).forEach((m) => m.pause());
     sound.duck(false);
     sound.tap();
+    prevBtn.hidden = nextBtn.hidden = true;
     content.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, delay: 250, fill: 'forwards' });
     $('.dz-light', ov).animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, fill: 'forwards' });
     await Promise.all(big.map((l) => l.animate([
@@ -534,22 +669,26 @@ async function playDoorOpening(day, el) {
   }
   async function leave() {
     if (st === 'busy' || st === 'gone') return;
+    closeLightbox();
     const wasOpen = st === 'open';
     if (wasOpen) await closeDoors();
     st = 'gone';
     $$('.dz-close, .dz-hint', ov).forEach((x) => x.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }));
     $('.dz-veil', ov).animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600, delay: 100, fill: 'forwards' });
     sound.whoosh();
-    await zoom('translate(0, 0) scale(1)', small(), 620);
+    await zoom('translate(0, 0) scale(1)', small(), 620, doorway ? {} : { from: { opacity: 1 }, to: { opacity: 0 } });
     ov.remove();
     el.classList.remove('zooming');
-    refreshDay(day);
+    refreshDay(startDay);
+    if (day !== startDay) refreshDay(day);
     finish();
   }
   ov._esc = leave;
+  ov._go = (k) => go(k < 0 ? prevBtn._d : nextBtn._d);
 
   ov.addEventListener('click', (e) => {
-    if (e.target.closest('.dz-close') || e.target.classList.contains('dz-veil') || e.target.classList.contains('dz-light') || e.target.classList.contains('dz-hint')) return leave();
+    if (e.target.closest('.dz-nav')) return go(e.target.closest('.dz-nav')._d);
+    if (e.target.closest('.dz-close') || e.target.classList.contains('dz-veil') || e.target.classList.contains('dz-light') || e.target.classList.contains('dz-hint') || e.target.classList.contains('dz-bottom')) return leave();
     if (!e.target.closest('.dz-frame')) return;
     if (st === 'closed') openDoors();
     else if (st === 'open' && e.target.closest('.door')) leave();
@@ -562,76 +701,8 @@ async function playDoorOpening(day, el) {
   return done;
 }
 
-async function playOpening(day, el) {
-  if (el.classList.contains('house')) return playDoorOpening(day, el);
-  const isPresent = day === state.cal.count;
-  const src = isPresent ? el.querySelector('.box') : el.querySelector('.ball');
-  const r = src.getBoundingClientRect();
-  const W = window.innerWidth, H = window.innerHeight;
-  const size = Math.min(W, H) * (isPresent ? 0.42 : 0.38);
-  const ov = document.createElement('div');
-  ov.className = 'opening';
-  const colorCls = [...el.classList].filter((c) => c.startsWith('b-') || c.startsWith('p-')).join(' ');
-  ov.innerHTML = isPresent
-    ? `<div class="op-veil"></div><div class="op-flash"></div>
-       <div class="op-obj present-big"><span class="box"><span class="lid"></span><span class="bow"><i></i><i></i></span><span class="tag">${doorNum(day)}</span></span></div>`
-    : `<div class="op-veil"></div><div class="op-flash"></div>
-       <div class="op-obj ${colorCls}">
-         <span class="half l"><span class="ball"><span class="num">${doorNum(day)}</span></span></span>
-         <span class="half r"><span class="ball"><span class="num">${doorNum(day)}</span></span></span>
-       </div>`;
-  overlays.appendChild(ov);
-  const obj = ov.querySelector('.op-obj');
-  Object.assign(obj.style, { left: `${W / 2 - size / 2}px`, top: `${H / 2 - size / 2}px`, width: `${size}px`, height: `${size}px` });
-  el.classList.add('flown');
-
-  if (reduceMotion) {
-    ov.remove(); el.classList.remove('flown');
-    await markOpened(day); refreshDay(day);
-    return openReveal(day);
-  }
-
-  sound.whoosh();
-  const sx = r.width / size, dx = r.left + r.width / 2 - W / 2, dy = r.top + r.height / 2 - H / 2;
-  ov.querySelector('.op-veil').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, fill: 'forwards' });
-  await obj.animate([
-    { transform: `translate(${dx}px, ${dy}px) scale(${sx})` },
-    { transform: `translate(${dx * 0.3}px, ${dy * 0.3 - 40}px) scale(${(sx + 1) / 2}) rotate(-8deg)`, offset: 0.6 },
-    { transform: 'translate(0,0) scale(1) rotate(0deg)' },
-  ], { duration: 700, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }).finished;
-
-  // anticipation wobble
-  sound.jingle();
-  vibrate(10);
-  await obj.animate([
-    { transform: 'rotate(0)' }, { transform: 'rotate(-9deg) scale(1.03)' }, { transform: 'rotate(8deg) scale(1.05)' },
-    { transform: 'rotate(-6deg) scale(1.07)' }, { transform: 'rotate(5deg) scale(1.08)' }, { transform: 'rotate(0) scale(1.12)' },
-  ], { duration: 650, easing: 'ease-in-out', fill: 'forwards' }).finished;
-
-  // crack open
-  sound.open();
-  vibrate([15, 30, 40]);
-  fx.burst(W / 2, H / 2, { confetti: 80, sparks: 36 });
-  ov.querySelector('.op-flash').animate([{ opacity: 0, transform: 'scale(.2)' }, { opacity: 1, transform: 'scale(1.4)', offset: 0.25 }, { opacity: 0, transform: 'scale(2.4)' }], { duration: 900, easing: 'ease-out', fill: 'forwards' });
-  if (isPresent) {
-    const lid = obj.querySelector('.lid'), bow = obj.querySelector('.bow');
-    lid.animate([{ transform: 'translateY(0) rotate(0)' }, { transform: 'translate(40px,-260px) rotate(35deg)', opacity: 0 }], { duration: 800, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' });
-    bow.animate([{ transform: 'translateY(0) rotate(0)' }, { transform: 'translate(-60px,-300px) rotate(-60deg)', opacity: 0 }], { duration: 850, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' });
-    obj.animate([{ transform: 'scale(1.12)', opacity: 1 }, { transform: 'scale(.9) translateY(40px)', opacity: 0 }], { duration: 700, delay: 250, fill: 'forwards' });
-  } else {
-    obj.querySelector('.half.l').animate([{ transform: 'translate(0,0) rotate(0)' }, { transform: 'translate(-46vw, 18vh) rotate(-75deg)', opacity: 0 }], { duration: 900, easing: 'cubic-bezier(.25,.6,.3,1)', fill: 'forwards' });
-    obj.querySelector('.half.r').animate([{ transform: 'translate(0,0) rotate(0)' }, { transform: 'translate(46vw, 18vh) rotate(75deg)', opacity: 0 }], { duration: 900, easing: 'cubic-bezier(.25,.6,.3,1)', fill: 'forwards' });
-  }
-  await markOpened(day);
-  await wait(280);
-  const revealDone = openReveal(day, true);
-  await wait(500);
-  ov.querySelector('.op-veil').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' });
-  await wait(520);
-  ov.remove();
-  refreshDay(day);
-  return revealDone;
-}
+// every door, ornament and the editor's preview open through the same doorway
+const playOpening = (day, el) => playDoorOpening(day, el);
 
 // ---------------------------------------------------------------- reveal
 async function itemHTML(it, idx) {
@@ -647,7 +718,7 @@ async function itemHTML(it, idx) {
     case 'video': {
       const u = await mediaSrc(it);
       if (!u) return '';
-      return `<article class="rv rv-video" ${d}><div class="vframe"><video src="${u}#t=0.1" playsinline controls preload="metadata"></video></div>${it.caption ? `<p class="rv-cap">${esc(it.caption)}</p>` : ''}</article>`;
+      return `<article class="rv rv-video" ${d}><div class="vframe"><video src="${u}#t=0.1" playsinline controls preload="metadata"></video><button class="rv-zoom" data-a="lightbox" aria-label="Full screen">${icon('expand')}</button></div>${it.caption ? `<p class="rv-cap">${esc(it.caption)}</p>` : ''}</article>`;
     }
     case 'voice': {
       const u = await mediaSrc(it);
@@ -697,13 +768,90 @@ async function itemHTML(it, idx) {
 }
 
 // The surprises of one day, as HTML (shared by the reveal card and the open doorway)
+const isVisual = (it) => it.type === 'photo' || it.type === 'video';
+// pictures and videos lead; the note and everything else follow beneath them
+const sortedItems = (day) => itemsOf(day).map((it, n) => [it, n]).sort((a, b) => (isVisual(b[0]) - isVisual(a[0])) || a[1] - b[1]).map((x) => x[0]);
 async function revealItems(day) {
-  // pictures and videos lead; the note and everything else follow beneath them
-  const visual = (i) => (i.type === 'photo' || i.type === 'video' ? 0 : 1);
-  const items = itemsOf(day).map((it, n) => [it, n]).sort((a, b) => visual(a[0]) - visual(b[0]) || a[1] - b[1]).map((x) => x[0]);
-  const parts = [];
-  for (let i = 0; i < items.length; i++) parts.push(await itemHTML(items[i], i));
-  return parts.join(''); // an empty day shows just its date: no filler message
+  const items = sortedItems(day);
+  const vis = [], rest = [];
+  for (let i = 0; i < items.length; i++) {
+    let h = await itemHTML(items[i], i);
+    if (!h) continue;
+    if (isVisual(items[i])) vis.push(h.replace('<article ', `<article data-vi="${vis.length}" `));
+    else rest.push(h);
+  }
+  // several photos / videos: one swipeable set
+  const gallery = vis.length > 1
+    ? `<div class="rv-gallery"><div class="rg-track">${vis.join('')}</div><div class="rg-dots">${vis.map((_, k) => `<i class="${k ? '' : 'on'}"></i>`).join('')}</div></div>`
+    : vis.join('');
+  return gallery + rest.join(''); // an empty day shows just its date: no filler message
+}
+// header + surprises + reaction row, for the doorway
+async function contentHTML(day, body = revealItems(day)) {
+  return `${revealHeader(day)}<div class="rv-list" data-day="${day}">${await body}</div>${reactHTML(day)}${activityHTML(day)}`;
+}
+// the recipient can send a heart or a short reply from inside a door
+function reactHTML(day) {
+  const c = state.cal;
+  if (c.role !== 'received' || !c.shareId) return '';
+  const r = (c.reactions || {})[day] || {};
+  return `<div class="rv-react" data-day="${day}">
+      <div class="react-row">
+        <button class="react-heart ${r.heart ? 'on' : ''}" data-a="react-heart" aria-pressed="${!!r.heart}" aria-label="Send a heart">${icon('heart')}</button>
+        <form class="react-form" data-react>
+          <input name="reply" maxlength="280" autocomplete="off" enterkeyhint="send" placeholder="${r.reply ? 'change your reply…' : `write back to ${esc(c.from || 'them')}…`}" aria-label="Reply"/>
+          <button class="react-send" aria-label="Send reply">${icon('send')}</button>
+        </form>
+      </div>
+      <p class="react-sent" ${r.reply ? '' : 'hidden'}>you replied: “<span>${esc(r.reply || '')}</span>”</p>
+    </div>`;
+}
+// the creator sees what the recipient did with this door
+function activityHTML(day) {
+  const c = state.cal;
+  const a = c.role === 'mine' && c.activity && c.activity[day];
+  if (!a) return '';
+  const who = esc(c.to || 'They');
+  return `<div class="rv-activity">${a.openedAt ? `<p>${icon('eye')} ${who} opened this on ${fmtWhen(a.openedAt)}</p>` : ''}${a.heart ? `<p>${icon('heart')} ${who} sent a heart</p>` : ''}${a.reply ? `<p class="act-reply">“${esc(a.reply)}”</p>` : ''}</div>`;
+}
+
+// ---------------------------------------------------------------- full-screen photos & videos
+async function openLightbox(day, start = 0) {
+  closeLightbox();
+  const vis = sortedItems(day).filter(isVisual);
+  const slides = [];
+  for (const it of vis) {
+    const u = await mediaSrc(it);
+    if (!u) continue;
+    slides.push(`<figure class="lb-slide">${it.type === 'photo' ? `<img src="${u}" alt="${esc(it.caption || 'photo')}"/>` : `<video src="${u}#t=0.1" playsinline controls preload="metadata"></video>`}${it.caption ? `<figcaption>${esc(it.caption)}</figcaption>` : ''}</figure>`);
+  }
+  if (!slides.length) return;
+  const el = document.createElement('div');
+  el.className = 'lightbox';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', 'Photos and videos');
+  el.innerHTML = `<div class="lb-track">${slides.join('')}</div>
+    <button class="icon-btn lb-close" data-a="lb-close" aria-label="Close">${icon('x')}</button>
+    ${slides.length > 1 ? `<p class="lb-count"><span>${start + 1}</span> / ${slides.length}</p>` : ''}`;
+  overlays.appendChild(el);
+  const track = $('.lb-track', el);
+  track.scrollLeft = start * track.clientWidth;
+  const counter = $('.lb-count span', el);
+  track.addEventListener('scroll', () => {
+    const k = Math.round(track.scrollLeft / track.clientWidth);
+    if (counter) counter.textContent = k + 1;
+    $$('video', track).forEach((v, i) => { if (v.closest('.lb-slide') !== track.children[k]) v.pause(); });
+  }, { passive: true });
+  $$('video', el).forEach((v) => { v.addEventListener('play', () => sound.duck(true)); v.addEventListener('pause', () => sound.duck(false)); });
+  el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 });
+  sound.tap();
+}
+function closeLightbox() {
+  const el = $('.lightbox', overlays);
+  if (!el) return false;
+  $$('video', el).forEach((v) => v.pause());
+  el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180 }).finished.then(() => el.remove());
+  return true;
 }
 function revealHeader(day) {
   return `<header class="rh">
@@ -714,6 +862,14 @@ function revealHeader(day) {
 // scratch cards, and music ducking while a video or voice note plays
 function wireReveal(el, day) {
   $$('.scratch', el).forEach(setupScratch);
+  $$('.rg-track', el).forEach((t) => {
+    const dots = $$('i', t.nextElementSibling);
+    t.addEventListener('scroll', () => {
+      const k = Math.round(t.scrollLeft / t.clientWidth);
+      dots.forEach((d, i) => d.classList.toggle('on', i === k));
+      $$('video', t).forEach((v) => { if (v.closest('.rv') !== t.children[k]) v.pause(); });
+    }, { passive: true });
+  });
   $$('video, audio', el).forEach((m) => {
     m.addEventListener('play', () => { sound.duck(true); $$('video, audio', el).forEach((o) => o !== m && o.pause()); });
     m.addEventListener('pause', () => sound.duck(false));
@@ -735,7 +891,7 @@ async function openReveal(day, fromAnimation = false) {
     <section class="reveal-card" role="dialog" aria-modal="true" aria-label="${doorLong(day)}">
       <button class="icon-btn close" data-a="close-reveal" aria-label="Close">${icon('x')}</button>
       ${revealHeader(day)}
-      <div class="rv-list">${body}</div>
+      <div class="rv-list" data-day="${day}">${body}</div>
       <footer class="rf">
         <button class="btn ghost sm" data-a="reveal-go" data-day="${prev ?? ''}" ${prev ? '' : 'disabled'}>${icon('left')} ${prev ? doorShort(prev) : ''}</button>
         <span class="rf-dots">✦</span>
@@ -884,6 +1040,10 @@ async function renderEditorBody(wrap = $('.sheet-wrap.editor')) {
   renderForm(wrap);
   const items = itemsOf(d);
   const list = $('.ed-items', wrap);
+  const act = activityHTML(d);
+  let actEl = $('.ed-activity', wrap);
+  if (!actEl) { actEl = document.createElement('div'); actEl.className = 'ed-activity'; list.before(actEl); }
+  actEl.innerHTML = act;
   if (!items.length) {
     list.innerHTML = `<div class="ed-empty"><div class="empty-orn"></div><p>This ornament is empty.<br/>Add a note, a memory, a song, or a little treat.</p></div>`;
     return;
@@ -892,8 +1052,9 @@ async function renderEditorBody(wrap = $('.sheet-wrap.editor')) {
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     let thumb = `<span class="it-ico t-${it.type}">${icon(TYPES[it.type].icon)}</span>`;
-    if (it.type === 'photo' && it.mediaId) thumb = `<img class="it-thumb" src="${await media.url(it.mediaId)}" alt=""/>`;
-    if (it.type === 'video' && it.mediaId) thumb = `<video class="it-thumb" src="${await media.url(it.mediaId)}#t=0.1" muted playsinline preload="metadata"></video>`;
+    const tu = (it.type === 'photo' || it.type === 'video') ? await mediaSrc(it) : '';
+    if (it.type === 'photo' && tu) thumb = `<img class="it-thumb" src="${tu}" alt=""/>`;
+    if (it.type === 'video' && tu) thumb = `<video class="it-thumb" src="${tu}#t=0.1" muted playsinline preload="metadata"></video>`;
     rows.push(`
       <div class="ed-item" style="--k:${i}">
         ${thumb}
@@ -996,8 +1157,8 @@ async function submitForm(form) {
   const data = Object.fromEntries(new FormData(form).entries());
   delete data[''];
   const isMedia = ['photo', 'video', 'voice'].includes(f.type);
-  if (isMedia && !f.blob && !(f.item && f.item.mediaId)) { toast('Please add a file first', 'upload'); return; }
-  if (f.type === 'song' && !data.url && !f.blob && !(f.item && f.item.mediaId)) { toast('Add a song link or upload a file', 'song'); return; }
+  if (isMedia && !f.blob && !(f.item && (f.item.mediaId || f.item.src))) { toast('Please add a file first', 'upload'); return; }
+  if (f.type === 'song' && !data.url && !f.blob && !(f.item && (f.item.mediaId || f.item.src))) { toast('Add a song link or upload a file', 'song'); return; }
   if ((f.type === 'link' || (f.type === 'song' && data.url)) && !safeUrl(data.url)) { toast('That link doesn’t look right', 'link'); return; }
   if (data.redeemUrl && !safeUrl(data.redeemUrl)) { toast('That redeem link doesn’t look right', 'link'); return; }
   const btn = $('button[type=submit]', form);
@@ -1008,6 +1169,7 @@ async function submitForm(form) {
     if (f.blob) {
       if (item.mediaId) await media.remove(item.mediaId);
       item.mediaId = await media.save(f.blob);
+      delete item.src; delete item.mime; delete item.remote;
     }
     const list = itemsOf(state.editorDay);
     if (f.index != null) list[f.index] = item; else list.push(item);
@@ -1135,9 +1297,14 @@ function openShare() {
     <div class="sheet-scroll">
       <div class="share-hero"><div class="env"><div class="env-flap"></div><div class="env-letter">${icon('heart')}</div></div>
         <p>${filled ? `${plural(filled, 'day')} filled with love${c.to ? ` for <b>${esc(c.to)}</b>` : ''}.` : 'Your calendar is still empty. Fill a few ornaments first!'}</p></div>
+      ${activityListHTML()}
       <button class="share-opt" data-a="send-link">
         <span class="so-ico">${icon('link')}</span>
         <span class="so-body"><b>${c.share ? 'Update &amp; resend the magic link' : 'Send a magic link'}</b><small>One tap to open, nothing to install. Carries everything, including photos, video notes and voice notes.${c.share ? ' <em>Your link stays the same, and your edits are saved to it automatically.</em>' : ''}</small></span>
+      </button>
+      <button class="share-opt" data-a="edit-link">
+        <span class="so-ico">${icon('devices')}</span>
+        <span class="so-body"><b>Edit on another device</b><small>A private link that opens this calendar for editing on your other phone or computer. Changes from either one reach the same magic link. Keep this one to yourself!</small></span>
       </button>
       <button class="share-opt" data-a="send-file">
         <span class="so-ico">${icon('download')}</span>
@@ -1148,6 +1315,19 @@ function openShare() {
         <span class="so-body"><b>Preview as them</b><small>See the tree exactly as they will, with locked days and the opening animation.</small></span>
       </button>
     </div>`);
+  syncOwner().then(() => { const box = $('.sheet-wrap.share .act-box'); if (box) box.outerHTML = activityListHTML(); });
+}
+
+// what the recipient has opened and sent back, door by door
+function activityListHTML() {
+  const c = state.cal;
+  if (c.role !== 'mine' || !c.share) return '';
+  const act = c.activity || {};
+  const rows = Object.keys(act).map(Number).filter((d) => d <= c.count).sort((a, b) => a - b).map((d) => {
+    const a = act[d];
+    return `<li><b>${doorShort(d)}</b><span>${a.openedAt ? `opened ${fmtWhen(a.openedAt)}` : ''}${a.heart ? ` <i class="act-heart">${icon('heart')}</i>` : ''}</span>${a.reply ? `<em>“${esc(a.reply)}”</em>` : ''}</li>`;
+  });
+  return `<div class="act-box"><h3>${icon('eye')} ${c.to ? esc(c.to) + '’s' : 'Their'} doors</h3>${rows.length ? `<ul class="act-list">${rows.join('')}</ul>` : `<p class="act-none">Nothing opened yet. You’ll see each door here when they open it, with any heart or reply.</p>`}</div>`;
 }
 
 async function openLibrary() {
@@ -1235,7 +1415,8 @@ async function receive(cal, { shareId = null, silent = false } = {}) {
   normalise(cal);
   const id = shareId ? 'link-' + shareId : cal.id + '-r';
   const existing = await db.get('calendars', id);
-  const rec = { ...cal, id, role: 'received', shareId, opened: existing ? existing.opened : [], received: existing ? existing.received : Date.now() };
+  const rec = { ...cal, id, role: 'received', shareId, opened: existing ? existing.opened : [], received: existing ? existing.received : Date.now(),
+    unreported: existing ? existing.unreported || [] : [], reactions: existing ? existing.reactions || {} : {} };
   // keep redeemed coupons from earlier copy
   if (existing) for (const [d, day] of Object.entries(rec.days)) for (const it of day.items) {
     const old = (existing.days[d]?.items || []).find((o) => o.id === it.id);
@@ -1304,6 +1485,9 @@ document.addEventListener('click', async (e) => {
   }
   const day = e.target.closest('.bauble, .present, .house');
   if (day && !e.target.closest('.layer') && !$('.dz', overlays)) { onDayTap(+day.dataset.day, day); return; }
+  const pic = e.target.closest('.rv-photo img');
+  if (pic && pic.closest('.rv-list')) { openLightbox(+pic.closest('.rv-list').dataset.day, +(pic.closest('[data-vi]')?.dataset.vi || 0)); return; }
+  if (e.target.classList.contains('lb-slide') || e.target.classList.contains('lb-track')) { closeLightbox(); return; }
   const b = e.target.closest('[data-a]');
   if (!b) return;
   const a = b.dataset.a;
@@ -1348,6 +1532,61 @@ document.addEventListener('click', async (e) => {
     case 'library': openLibrary(); break;
     case 'close-sheet': closeLayer('.sheet-wrap'); break;
     case 'close-reveal': closeLayer('.reveal'); break;
+    case 'lightbox': {
+      const host = b.closest('.rv-list');
+      if (host) openLightbox(+host.dataset.day, +(b.closest('[data-vi]')?.dataset.vi || 0));
+      break;
+    }
+    case 'lb-close': closeLightbox(); break;
+    case 'react-heart': {
+      const c = state.cal, d = +b.closest('.rv-react').dataset.day;
+      c.reactions ||= {};
+      const r = (c.reactions[d] ||= {});
+      r.heart = !r.heart;
+      b.classList.toggle('on', r.heart); b.setAttribute('aria-pressed', r.heart);
+      if (r.heart) { const q = b.getBoundingClientRect(); fx.sparkle(q.left + q.width / 2, q.top + q.height / 2, 18); sound.jingle(); vibrate(12); }
+      await db.put('calendars', c);
+      try { await share.postActivity(c.shareId, { day: d, heart: r.heart }); if (r.heart) toast(`Heart sent to ${c.from || 'them'} ♥`, 'heart', 2000); }
+      catch { r.heart = !r.heart; b.classList.toggle('on', r.heart); await db.put('calendars', c); toast('Couldn’t send. Check your connection.', 'x'); }
+      break;
+    }
+    case 'remind': {
+      const c = state.cal, k = 'advent.remind.' + c.shareId;
+      if (!share.pushSupported()) {
+        toast(isIOS() && !navigator.standalone ? 'On iPhone: tap Share, then “Add to Home Screen”. Open it from there and tap remind me.' : 'This browser can’t show reminders', 'bell', 6000);
+        break;
+      }
+      b.classList.add('busy');
+      try {
+        if (localStorage.getItem(k)) { await share.disableReminders(c.shareId); localStorage.removeItem(k); toast('Morning reminders off', 'check'); }
+        else { await share.enableReminders(c.shareId); localStorage.setItem(k, '1'); toast('You’ll get a nudge each morning a new door is ready ✨', 'bell', 3800); }
+      } catch (err) {
+        console.error(err);
+        toast(err.message === 'denied' ? 'Notifications are blocked for this site. Allow them in your browser settings.' : 'Couldn’t change reminders. Try again.', 'x', 4200);
+      }
+      b.classList.remove('busy');
+      b.classList.toggle('on', !!localStorage.getItem(k));
+      $('span', b).textContent = localStorage.getItem(k) ? 'reminders on' : 'remind me';
+      break;
+    }
+    case 'edit-link': {
+      const c = state.cal;
+      b.classList.add('busy');
+      try {
+        if (!c.share) {
+          const res = await share.publish(c);
+          c.share = { id: res.id, key: res.key };
+          if (res.updated) c.syncedAt = res.updated;
+          await db.put('calendars', c);
+        }
+        const url = `${location.origin}${location.pathname}#edit=${c.share.id}.${c.share.key}`;
+        const r = await share.shareLink(url, 'Private edit link for my advent calendar');
+        if (r === 'copied') toast('Edit link copied. Open it on your other device, and keep it private.', 'copy', 4500);
+        if (r === 'failed') prompt('Copy this private edit link:', url);
+      } catch (err) { console.error(err); toast('Couldn’t make the edit link. Check your connection.', 'x', 3600); }
+      b.classList.remove('busy');
+      break;
+    }
     case 'reveal-go': {
       const d = +b.dataset.day;
       if (d) {
@@ -1383,7 +1622,7 @@ document.addEventListener('click', async (e) => {
     case 'it-edit': {
       const i = +b.dataset.i;
       const it = itemsOf(state.editorDay)[i];
-      state.form = { type: it.type, item: { ...it }, index: i, previewUrl: it.mediaId ? await media.url(it.mediaId) : null };
+      state.form = { type: it.type, item: { ...it }, index: i, previewUrl: (await mediaSrc(it)) || null };
       // previewUrl from cache must not be revoked; mark as shared
       state.form.sharedPreview = true;
       renderForm($('.sheet-wrap.editor'));
@@ -1532,6 +1771,26 @@ document.addEventListener('submit', async (e) => {
   const form = e.target;
   e.preventDefault();
   if (form.matches('[data-form]')) return submitForm(form);
+  if (form.matches('[data-react]')) {
+    const c = state.cal, d = +form.closest('.rv-react').dataset.day;
+    const input = $('input', form), text = input.value.trim();
+    if (!text) return;
+    const btn = $('button', form);
+    btn.disabled = true;
+    try {
+      await share.postActivity(c.shareId, { day: d, reply: text });
+      c.reactions ||= {};
+      (c.reactions[d] ||= {}).reply = text;
+      await db.put('calendars', c);
+      input.value = ''; input.placeholder = 'change your reply…'; input.blur();
+      const sent = $('.react-sent', form.closest('.rv-react'));
+      $('span', sent).textContent = text; sent.hidden = false;
+      sound.jingle(); vibrate(12);
+      toast(`Sent to ${c.from || 'them'} ♥`, 'heart', 2200);
+    } catch { toast('Couldn’t send. Check your connection.', 'x'); }
+    btn.disabled = false;
+    return;
+  }
   if (form.matches('[data-welcome]')) {
     sound.unlock();
     const d = Object.fromEntries(new FormData(form).entries());
@@ -1585,8 +1844,12 @@ document.addEventListener('change', async (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && $('.dz.live', overlays) && !$('.lightbox', overlays) && !e.target.closest('input, textarea')) {
+    $('.dz', overlays)._go(e.key === 'ArrowLeft' ? -1 : 1);
+  }
   if (e.key === 'Escape') {
     const dz = $('.dz', overlays);
+    if (closeLightbox()) return;
     if (dz && dz._esc) dz._esc();
     else if ($('.reveal', overlays)) closeLayer('.reveal');
     else if ($('.sheet-wrap', overlays)) closeLayer('.sheet-wrap');
@@ -1620,7 +1883,37 @@ async function boot() {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
   }
 
+  const em = /[#&]edit=([A-Za-z0-9_-]{16,40})\.([A-Za-z0-9_-]{16,80})/.exec(location.hash);
+  if (em) {
+    history.replaceState(null, '', location.pathname);
+    try {
+      const remote = await share.fetchShared(em[1], em[2]);
+      delete remote.withheld; delete remote.savedAt;
+      let cal = (await db.all('calendars')).find((c) => c.role === 'mine' && c.share && c.share.id === em[1]);
+      if (cal) mergeRemote(cal, remote);
+      else cal = normalise({ ...remote, id: uid(), role: 'mine', share: { id: em[1], key: em[2] }, opened: [], created: Date.now(), syncedAt: remote.updated || 0, updated: remote.updated || 0 });
+      await db.put('calendars', cal);
+      await setActive(cal);
+      state.mode = 'edit';
+      localStorage.setItem('advent.mode.' + cal.id, 'edit');
+      renderMain();
+      toast('Ready to edit here ✦ Changes save to the same link.', 'check', 4200);
+      syncOwner();
+      return;
+    } catch (err) {
+      console.error(err);
+      toast(err.message || 'That edit link didn’t work', 'x', 4500);
+    }
+  }
   const linkId = new URLSearchParams(location.search).get('c');
+  const savedCopy = linkId && (await db.get('calendars', 'link-' + linkId));
+  if (savedCopy) {
+    // already received on this phone: open it straight away, refresh in the background
+    await setActive(savedCopy);
+    renderMain();
+    syncReceived();
+    return;
+  }
   if (linkId) {
     try {
       const cal = await share.fetchShared(linkId);
@@ -1657,6 +1950,7 @@ async function boot() {
   await setActive(cal);
   renderMain();
   syncReceived();
+  syncOwner();
 }
 
 // pick up days the sender added after sending the link
@@ -1664,6 +1958,7 @@ async function syncReceived() {
   const c = state.cal;
   if (!c || c.role !== 'received' || !c.shareId || !navigator.onLine) return;
   try { await receive(await share.fetchShared(c.shareId), { shareId: c.shareId, silent: true }); } catch {}
+  reportOpens();
 }
 
 // refresh countdown/locks when the day changes or app is resumed
@@ -1673,6 +1968,7 @@ document.addEventListener('visibilitychange', () => {
     if (cd) cd.innerHTML = `${icon('sparkle')}${countdownText()}`;
     refreshOrnaments();
     syncReceived();
+    syncOwner();
   }
 });
 

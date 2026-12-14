@@ -54,11 +54,44 @@ export async function publish(cal, onProgress = () => {}) {
   return data;
 }
 
-export async function fetchShared(id) {
-  const r = await fetch(`/api/calendar?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+// key: the creator's edit key, to get every door (for their other devices)
+export async function fetchShared(id, key = null) {
+  const r = await fetch(`/api/calendar?id=${encodeURIComponent(id)}`, { cache: 'no-store', headers: key ? { 'x-edit-key': key } : {} });
   if (r.status === 404) throw new Error('This calendar link no longer exists.');
+  if (r.status === 403) throw new Error('This edit link is not valid any more.');
   if (!r.ok) throw new Error('Could not load the calendar. Check your connection.');
   return r.json();
+}
+
+// ---------------------------------------------------------------- activity (opens + reactions)
+export async function postActivity(id, body) {
+  const r = await fetch('/api/activity', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...body }) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not send');
+  return r.json();
+}
+export async function fetchActivity(id, key) {
+  const r = await fetch(`/api/activity?id=${encodeURIComponent(id)}`, { cache: 'no-store', headers: { 'x-edit-key': key } });
+  if (!r.ok) throw new Error('Could not load activity');
+  return (await r.json()).days || {};
+}
+
+// ---------------------------------------------------------------- morning reminders (web push)
+export const pushSupported = () => location.protocol === 'https:' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64ToBytes = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+export async function enableReminders(id) {
+  if ((await Notification.requestPermission()) !== 'granted') throw new Error('denied');
+  const { publicKey } = await (await fetch('/api/push', { cache: 'no-store' })).json();
+  if (!publicKey) throw new Error('Reminders are not available right now');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+  const r = await fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, subscription: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
+  if (!r.ok) throw new Error('Could not turn on reminders');
+}
+export async function disableReminders(id) {
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  if (sub) await fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, endpoint: sub.endpoint, off: true }) });
 }
 
 export const hostedLink = (id) => `${location.origin}/?c=${id}`;
